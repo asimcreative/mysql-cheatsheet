@@ -583,6 +583,12 @@ pre.code.output {
   overflow-wrap: anywhere;
 }
 
+/* Result tables must keep their columns aligned: scroll, never wrap. */
+pre.code.output.nowrap {
+  white-space: pre;
+  overflow-wrap: normal;
+}
+
 pre.code code {
   padding: 0;
   background: none;

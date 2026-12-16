@@ -42,14 +42,14 @@ function makeContext(terms) {
     terms,
     inline: (text) => formatInline(text, terms),
     escape: escapeHtml,
-    code(text, { lang = 'text', label = lang, copy = true, output = false } = {}) {
+    code(text, { lang = 'text', label = lang, copy = true, output = false, wrap = true } = {}) {
       const key = `c${copyTexts.size}`;
       if (copy) copyTexts.set(key, text);
       const button = copy
         ? `<button class="copy-button" type="button" data-copy="${key}" aria-label="Copy ${escapeHtml(label)} code">${ICON_COPY}<span>Copy</span></button>`
         : '';
       return `<div class="code-block"><div class="code-label"><span>${escapeHtml(label)}</span>${button}</div>`
-        + `<pre class="code${output ? ' output' : ''}" tabindex="0"><code>${output ? escapeHtml(text) : highlighted(text, lang)}</code></pre></div>`;
+        + `<pre class="code${output ? ' output' : ''}${wrap ? '' : ' nowrap'}" tabindex="0"><code>${output ? escapeHtml(text) : highlighted(text, lang)}</code></pre></div>`;
     },
   };
 }

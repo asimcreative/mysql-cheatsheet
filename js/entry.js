@@ -29,7 +29,7 @@ export function renderBody(entry, ctx) {
   let html = `<p class="summary">${ctx.inline(entry.summary)}</p>`;
   html += ctx.code(entry.code, { lang, label: LABELS[lang] ?? lang });
   if (entry.output !== undefined) {
-    html += ctx.code(entry.output, { label: 'result', copy: false, output: true });
+    html += ctx.code(entry.output, { label: 'result', copy: false, output: true, wrap: false });
   }
   if (entry.notes?.length) {
     html += `<ul class="notes">${entry.notes.map((note) => `<li>${ctx.inline(note)}</li>`).join('')}</ul>`;
