@@ -32,6 +32,21 @@
       "id": "aggregation",
       "name": "Aggregation",
       "description": "GROUP BY, HAVING, conditional counts, GROUP_CONCAT and ROLLUP."
+    },
+    {
+      "id": "window",
+      "name": "Window functions",
+      "description": "Ranking, running totals, LAG/LEAD and top-N per group without self joins (MySQL 8.0+)."
+    },
+    {
+      "id": "cte",
+      "name": "CTEs",
+      "description": "Common table expressions with WITH, including recursive queries for series and trees (MySQL 8.0+)."
+    },
+    {
+      "id": "json",
+      "name": "JSON",
+      "description": "The JSON column type, path operators, JSON_TABLE and indexing JSON values."
     }
   ],
   "entries": [
@@ -979,6 +994,379 @@
         "any_value",
         "sql_mode",
         "error 1055"
+      ]
+    },
+    {
+      "id": "row-number-rank",
+      "category": "window",
+      "title": "ROW_NUMBER, RANK, DENSE_RANK",
+      "since": "8.0",
+      "summary": "Number rows within an ordering. They differ only in how ties are handled.",
+      "code": "SELECT name,\n       salary,\n       ROW_NUMBER() OVER (ORDER BY salary DESC, id) AS row_num,\n       RANK()       OVER w AS rnk,\n       DENSE_RANK() OVER w AS dense\nFROM employees\nWINDOW w AS (ORDER BY salary DESC)\nORDER BY salary DESC, id;",
+      "output": "+------------+-----------+---------+-----+-------+\n| name       | salary    | row_num | rnk | dense |\n+------------+-----------+---------+-----+-------+\n| Zara (CEO) | 900000.00 |       1 |   1 |     1 |\n| Imran      | 450000.00 |       2 |   2 |     2 |\n| Fatima     | 320000.00 |       3 |   3 |     3 |\n| Ali        | 320000.00 |       4 |   3 |     3 |\n| Nadia      | 280000.00 |       5 |   5 |     4 |\n| Mehwish    | 250000.00 |       6 |   6 |     5 |\n| Kamran     | 210000.00 |       7 |   7 |     6 |\n+------------+-----------+---------+-----+-------+",
+      "notes": [
+        "Ties (Fatima and Ali): `ROW_NUMBER` still gives distinct numbers, `RANK` repeats then skips (3, 3, 5), `DENSE_RANK` repeats without gaps (3, 3, 4).",
+        "Give `ROW_NUMBER()` a unique tie-breaker (`id` here), or tied rows may be numbered in any order.",
+        "A named `WINDOW` clause avoids repeating the same `OVER (...)` definition.",
+        "`RANK` became a reserved word in 8.0.2: quote it with backticks if you use it as a column name."
+      ],
+      "tags": [
+        "row_number",
+        "rank",
+        "dense_rank",
+        "window",
+        "over",
+        "ranking"
+      ]
+    },
+    {
+      "id": "partition-by",
+      "category": "window",
+      "title": "PARTITION BY: per-group calculations",
+      "since": "8.0",
+      "summary": "Restart the window for each group while keeping every row (unlike GROUP BY).",
+      "code": "SELECT department,\n       name,\n       salary,\n       RANK() OVER (PARTITION BY department ORDER BY salary DESC) AS dept_rank,\n       ROUND(AVG(salary) OVER (PARTITION BY department), 0)    AS dept_avg\nFROM employees\nORDER BY department, dept_rank, name;",
+      "output": "+-------------+------------+-----------+-----------+----------+\n| department  | name       | salary    | dept_rank | dept_avg |\n+-------------+------------+-----------+-----------+----------+\n| engineering | Imran      | 450000.00 |         1 |   335000 |\n| engineering | Ali        | 320000.00 |         2 |   335000 |\n| engineering | Fatima     | 320000.00 |         2 |   335000 |\n| engineering | Mehwish    | 250000.00 |         4 |   335000 |\n| management  | Zara (CEO) | 900000.00 |         1 |   900000 |\n| sales       | Nadia      | 280000.00 |         1 |   245000 |\n| sales       | Kamran     | 210000.00 |         2 |   245000 |\n+-------------+------------+-----------+-----------+----------+",
+      "tags": [
+        "partition by",
+        "window",
+        "group",
+        "average per group"
+      ]
+    },
+    {
+      "id": "top-n-per-group",
+      "category": "window",
+      "title": "Top N per group",
+      "since": "8.0",
+      "summary": "Rank inside each group in a CTE, then keep the first N ranks.",
+      "code": "WITH ranked AS (\n  SELECT department, name, salary,\n         ROW_NUMBER() OVER (PARTITION BY department ORDER BY salary DESC, id) AS rn\n  FROM employees\n)\nSELECT department, name, salary\nFROM ranked\nWHERE rn <= 2\nORDER BY department, rn;",
+      "output": "+-------------+------------+-----------+\n| department  | name       | salary    |\n+-------------+------------+-----------+\n| engineering | Imran      | 450000.00 |\n| engineering | Fatima     | 320000.00 |\n| management  | Zara (CEO) | 900000.00 |\n| sales       | Nadia      | 280000.00 |\n| sales       | Kamran     | 210000.00 |\n+-------------+------------+-----------+",
+      "notes": [
+        "Window functions cannot appear in `WHERE`; filter in an outer query or CTE like this."
+      ],
+      "tags": [
+        "top n",
+        "greatest n per group",
+        "row_number",
+        "latest per group"
+      ]
+    },
+    {
+      "id": "running-total",
+      "category": "window",
+      "title": "Running totals and moving averages",
+      "since": "8.0",
+      "summary": "Aggregate over a sliding frame of rows ordered by date.",
+      "code": "SELECT id,\n       DATE(created_at) AS day,\n       total,\n       SUM(total) OVER (ORDER BY created_at) AS running_total,\n       ROUND(AVG(total) OVER (ORDER BY created_at ROWS BETWEEN 2 PRECEDING AND CURRENT ROW), 2) AS moving_avg_3\nFROM orders\nWHERE status <> 'cancelled'\nORDER BY created_at;",
+      "output": "+----+------------+----------+---------------+--------------+\n| id | day        | total    | running_total | moving_avg_3 |\n+----+------------+----------+---------------+--------------+\n|  1 | 2026-06-01 | 11000.00 |      11000.00 |     11000.00 |\n|  2 | 2026-06-15 | 55000.00 |      66000.00 |     33000.00 |\n|  3 | 2026-06-20 |  3400.00 |      69400.00 |     23133.33 |\n|  4 | 2026-07-02 |  8500.00 |      77900.00 |     22300.00 |\n|  6 | 2026-07-10 | 59200.00 |     137100.00 |     23700.00 |\n|  7 | 2026-08-01 |  1800.00 |     138900.00 |     23166.67 |\n+----+------------+----------+---------------+--------------+",
+      "notes": [
+        "With `ORDER BY` and no frame, the default frame is `RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW`: rows with the same sort value are added together."
+      ],
+      "tags": [
+        "running total",
+        "cumulative sum",
+        "moving average",
+        "frame",
+        "rows between"
+      ]
+    },
+    {
+      "id": "lag-lead",
+      "category": "window",
+      "title": "LAG and LEAD",
+      "since": "8.0",
+      "summary": "Read a value from the previous or next row, e.g. to compute differences.",
+      "code": "SELECT id,\n       DATE(created_at) AS day,\n       total,\n       LAG(total) OVER (ORDER BY created_at)          AS prev_total,\n       total - LAG(total, 1, 0) OVER (ORDER BY created_at) AS change_from_prev,\n       LEAD(DATE(created_at)) OVER (ORDER BY created_at) AS next_day\nFROM orders\nWHERE customer_id IN (1, 2)\nORDER BY created_at;",
+      "output": "+----+------------+----------+------------+------------------+------------+\n| id | day        | total    | prev_total | change_from_prev | next_day   |\n+----+------------+----------+------------+------------------+------------+\n|  1 | 2026-06-01 | 11000.00 |       NULL |         11000.00 | 2026-06-15 |\n|  2 | 2026-06-15 | 55000.00 |   11000.00 |         44000.00 | 2026-06-20 |\n|  3 | 2026-06-20 |  3400.00 |   55000.00 |        -51600.00 | 2026-08-01 |\n|  7 | 2026-08-01 |  1800.00 |    3400.00 |         -1600.00 | NULL       |\n+----+------------+----------+------------+------------------+------------+",
+      "notes": [
+        "`LAG(expr, offset, default)`: the default replaces NULL when there is no previous row."
+      ],
+      "tags": [
+        "lag",
+        "lead",
+        "previous row",
+        "difference",
+        "window"
+      ]
+    },
+    {
+      "id": "first-last-value-ntile",
+      "category": "window",
+      "title": "FIRST_VALUE, NTILE, PERCENT_RANK",
+      "since": "8.0",
+      "summary": "Compare each row with the best in its group, split rows into buckets, or get a percentile.",
+      "code": "SELECT name,\n       salary,\n       FIRST_VALUE(name) OVER (ORDER BY salary DESC) AS top_earner,\n       NTILE(3)          OVER (ORDER BY salary DESC, id) AS bucket,\n       ROUND(PERCENT_RANK() OVER (ORDER BY salary), 2) AS pct_rank\nFROM employees\nORDER BY salary DESC, id;",
+      "output": "+------------+-----------+------------+--------+----------+\n| name       | salary    | top_earner | bucket | pct_rank |\n+------------+-----------+------------+--------+----------+\n| Zara (CEO) | 900000.00 | Zara (CEO) |      1 |        1 |\n| Imran      | 450000.00 | Zara (CEO) |      1 |     0.83 |\n| Fatima     | 320000.00 | Zara (CEO) |      1 |      0.5 |\n| Ali        | 320000.00 | Zara (CEO) |      2 |      0.5 |\n| Nadia      | 280000.00 | Zara (CEO) |      2 |     0.33 |\n| Mehwish    | 250000.00 | Zara (CEO) |      3 |     0.17 |\n| Kamran     | 210000.00 | Zara (CEO) |      3 |        0 |\n+------------+-----------+------------+--------+----------+",
+      "notes": [
+        "For `LAST_VALUE()` set the frame to `ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING`, otherwise the frame ends at the current row."
+      ],
+      "tags": [
+        "first_value",
+        "last_value",
+        "ntile",
+        "percent_rank",
+        "percentile",
+        "buckets"
+      ]
+    },
+    {
+      "id": "share-of-total",
+      "category": "window",
+      "title": "Share of total with an empty OVER()",
+      "since": "8.0",
+      "summary": "`OVER ()` makes the whole result one window, so each row can be compared with the grand total.",
+      "code": "SELECT category,\n       SUM(price * stock) AS stock_value,\n       ROUND(100 * SUM(price * stock) / SUM(SUM(price * stock)) OVER (), 1) AS pct\nFROM products\nGROUP BY category\nORDER BY stock_value DESC;",
+      "output": "+-------------+-------------+------+\n| category    | stock_value | pct  |\n+-------------+-------------+------+\n| displays    |   275000.00 | 50.5 |\n| peripherals |   202000.00 | 37.1 |\n| accessories |    67500.00 | 12.4 |\n+-------------+-------------+------+",
+      "notes": [
+        "Window functions run after `GROUP BY`, so an aggregate can be wrapped in a window function, as in `SUM(SUM(x)) OVER ()`."
+      ],
+      "tags": [
+        "percentage",
+        "share",
+        "over",
+        "grand total"
+      ]
+    },
+    {
+      "id": "cte-basic",
+      "category": "cte",
+      "title": "WITH: common table expressions",
+      "since": "8.0",
+      "summary": "Name a subquery and use it like a table in the main query. Several CTEs can build on each other.",
+      "code": "WITH paid AS (\n  SELECT customer_id, total\n  FROM orders\n  WHERE status IN ('paid', 'shipped')\n),\nper_customer AS (\n  SELECT customer_id, SUM(total) AS spent, COUNT(*) AS orders\n  FROM paid\n  GROUP BY customer_id\n)\nSELECT c.name, p.orders, p.spent\nFROM per_customer p\nJOIN customers c ON c.id = p.customer_id\nORDER BY p.spent DESC;",
+      "output": "+-------------+--------+----------+\n| name        | orders | spent    |\n+-------------+--------+----------+\n| Ayesha Khan |      2 | 66000.00 |\n| Usman Tariq |      1 | 59200.00 |\n| Bilal Ahmed |      2 |  5200.00 |\n+-------------+--------+----------+",
+      "notes": [
+        "A CTE can be referenced several times in the same statement, which a derived table cannot."
+      ],
+      "tags": [
+        "cte",
+        "with",
+        "common table expression",
+        "subquery"
+      ]
+    },
+    {
+      "id": "recursive-numbers",
+      "category": "cte",
+      "title": "Recursive CTE: number series",
+      "since": "8.0",
+      "summary": "Generate rows from nothing: an anchor row plus a recursive step until a condition stops it.",
+      "code": "WITH RECURSIVE seq (n) AS (\n  SELECT 1\n  UNION ALL\n  SELECT n + 1 FROM seq WHERE n < 5\n)\nSELECT n, n * n AS square FROM seq;",
+      "output": "+------+--------+\n| n    | square |\n+------+--------+\n|    1 |      1 |\n|    2 |      4 |\n|    3 |      9 |\n|    4 |     16 |\n|    5 |     25 |\n+------+--------+",
+      "notes": [
+        "Recursion stops at `cte_max_recursion_depth` (default 1000) with error 3636. Raise it per session for bigger series."
+      ],
+      "tags": [
+        "recursive",
+        "with recursive",
+        "series",
+        "generate rows",
+        "numbers"
+      ]
+    },
+    {
+      "id": "recursive-dates",
+      "category": "cte",
+      "title": "Recursive CTE: fill date gaps",
+      "since": "8.0",
+      "summary": "Build a calendar and LEFT JOIN the data to it so days without rows show up as zero.",
+      "code": "WITH RECURSIVE days (d) AS (\n  SELECT DATE '2026-07-01'\n  UNION ALL\n  SELECT d + INTERVAL 1 DAY FROM days WHERE d < '2026-07-05'\n)\nSELECT days.d AS day, COUNT(o.id) AS orders\nFROM days\nLEFT JOIN orders o ON DATE(o.created_at) = days.d\nGROUP BY days.d\nORDER BY days.d;",
+      "output": "+------------+--------+\n| day        | orders |\n+------------+--------+\n| 2026-07-01 |      0 |\n| 2026-07-02 |      1 |\n| 2026-07-03 |      1 |\n| 2026-07-04 |      0 |\n| 2026-07-05 |      0 |\n+------------+--------+",
+      "tags": [
+        "recursive",
+        "calendar",
+        "date series",
+        "missing days",
+        "gaps"
+      ]
+    },
+    {
+      "id": "recursive-tree",
+      "category": "cte",
+      "title": "Recursive CTE: walk a hierarchy",
+      "since": "8.0",
+      "summary": "Traverse a parent/child table (org chart, categories, comments) with depth and path.",
+      "code": "WITH RECURSIVE org AS (\n  SELECT id, name, manager_id, 0 AS depth, CAST(name AS CHAR(200)) AS path\n  FROM employees\n  WHERE manager_id IS NULL\n  UNION ALL\n  SELECT e.id, e.name, e.manager_id, org.depth + 1, CONCAT(org.path, ' > ', e.name)\n  FROM employees e\n  JOIN org ON e.manager_id = org.id\n)\nSELECT CONCAT(REPEAT('  ', depth), name) AS tree, depth, path\nFROM org\nORDER BY path;",
+      "output": "+---------------+-------+---------------------------------------+\n| tree          | depth | path                                  |\n+---------------+-------+---------------------------------------+\n| Zara (CEO)    |     0 | Zara (CEO)                            |\n|   Imran       |     1 | Zara (CEO) > Imran                    |\n|     Ali       |     2 | Zara (CEO) > Imran > Ali              |\n|     Fatima    |     2 | Zara (CEO) > Imran > Fatima           |\n|       Mehwish |     3 | Zara (CEO) > Imran > Fatima > Mehwish |\n|   Nadia       |     1 | Zara (CEO) > Nadia                    |\n|     Kamran    |     2 | Zara (CEO) > Nadia > Kamran           |\n+---------------+-------+---------------------------------------+",
+      "notes": [
+        "Cast the anchor column wide enough (`CAST(... AS CHAR(200))`): the column type comes from the anchor, and longer recursive values would be cut off or fail in strict mode."
+      ],
+      "tags": [
+        "recursive",
+        "tree",
+        "hierarchy",
+        "org chart",
+        "parent child",
+        "path"
+      ]
+    },
+    {
+      "id": "recursive-ancestors",
+      "category": "cte",
+      "title": "Recursive CTE: all ancestors of a node",
+      "since": "8.0",
+      "summary": "Walk upwards from one row to the root, e.g. breadcrumbs for a category.",
+      "code": "WITH RECURSIVE chain AS (\n  SELECT id, name, manager_id FROM employees WHERE id = 7\n  UNION ALL\n  SELECT e.id, e.name, e.manager_id\n  FROM employees e\n  JOIN chain ON e.id = chain.manager_id\n)\nSELECT GROUP_CONCAT(name ORDER BY id SEPARATOR ' < ') AS reports_to_chain\nFROM chain;",
+      "output": "+---------------------------------------+\n| reports_to_chain                      |\n+---------------------------------------+\n| Zara (CEO) < Imran < Fatima < Mehwish |\n+---------------------------------------+",
+      "tags": [
+        "recursive",
+        "ancestors",
+        "breadcrumbs",
+        "parents"
+      ]
+    },
+    {
+      "id": "cte-in-update-delete",
+      "category": "cte",
+      "title": "CTEs with UPDATE and DELETE",
+      "since": "8.0",
+      "summary": "A WITH clause can feed a multi-table UPDATE or DELETE.",
+      "code": "WITH sold AS (\n  SELECT product_id, SUM(qty) AS units\n  FROM order_items\n  GROUP BY product_id\n)\nUPDATE products p\nJOIN sold s ON s.product_id = p.id\nSET p.stock = GREATEST(p.stock - s.units, 0);\n\nSELECT sku, stock FROM products ORDER BY id;",
+      "output": "+-------+-------+\n| sku   | stock |\n+-------+-------+\n| KB-01 |    10 |\n| MS-02 |    37 |\n| MN-27 |     3 |\n| HD-01 |     0 |\n| CB-03 |    72 |\n+-------+-------+",
+      "tags": [
+        "cte",
+        "update",
+        "delete",
+        "with"
+      ]
+    },
+    {
+      "id": "json-extract-operators",
+      "category": "json",
+      "title": "Read JSON: ->, ->> and JSON_EXTRACT",
+      "summary": "`->` returns JSON (strings keep their quotes), `->>` returns unquoted text.",
+      "code": "SELECT sku,\n       attributes->'$.color'           AS color_json,\n       attributes->>'$.color'          AS color,\n       attributes->>'$.ports[0]'       AS first_port,\n       JSON_EXTRACT(attributes, '$.dpi') AS dpi\nFROM products\nWHERE attributes IS NOT NULL\nORDER BY id;",
+      "output": "+-------+------------+-------+------------+------+\n| sku   | color_json | color | first_port | dpi  |\n+-------+------------+-------+------------+------+\n| KB-01 | \"black\"    | black | NULL       | NULL |\n| MS-02 | \"white\"    | white | NULL       | 1600 |\n| MN-27 | NULL       | NULL  | HDMI       | NULL |\n| CB-03 | NULL       | NULL  | NULL       | NULL |\n+-------+------------+-------+------------+------+",
+      "notes": [
+        "`col->>'$.path'` is shorthand for `JSON_UNQUOTE(JSON_EXTRACT(col, '$.path'))`.",
+        "Paths: `$.key`, `$.list[0]`, `$.list[last]`, `$.\"key with spaces\"`, `$**.key` (any depth)."
+      ],
+      "tags": [
+        "json",
+        "json_extract",
+        "->",
+        "->>",
+        "json_unquote",
+        "path"
+      ]
+    },
+    {
+      "id": "json-filter",
+      "category": "json",
+      "title": "Filter on JSON values",
+      "summary": "Compare extracted values in WHERE. Unquote strings, and mind the JSON boolean type.",
+      "code": "SELECT sku, name\nFROM products\nWHERE attributes->>'$.color' = 'white'\n   OR attributes->'$.wireless' = TRUE;\n\nSELECT sku FROM products WHERE JSON_CONTAINS(attributes->'$.ports', '\"HDMI\"');",
+      "output": "+-------+----------------+\n| sku   | name           |\n+-------+----------------+\n| MS-02 | Wireless Mouse |\n+-------+----------------+\n+-------+\n| sku   |\n+-------+\n| MN-27 |\n+-------+",
+      "notes": [
+        "`JSON_CONTAINS()` needs a JSON value as the candidate: `'\"HDMI\"'` (a JSON string), not `'HDMI'`."
+      ],
+      "tags": [
+        "json",
+        "where",
+        "json_contains",
+        "filter"
+      ]
+    },
+    {
+      "id": "json-build",
+      "category": "json",
+      "title": "Build JSON: JSON_OBJECT, JSON_ARRAY, JSON_ARRAYAGG",
+      "summary": "Return API-ready JSON straight from SQL.",
+      "code": "SELECT JSON_OBJECT(\n         'id', c.id,\n         'name', c.name,\n         'orders', JSON_ARRAYAGG(JSON_OBJECT('id', o.id, 'total', o.total))\n       ) AS customer\nFROM customers c\nJOIN orders o ON o.customer_id = c.id\nWHERE c.id = 1\nGROUP BY c.id, c.name;",
+      "output": "+----------------------------------------------------------------------------------------------------------+\n| customer                                                                                                 |\n+----------------------------------------------------------------------------------------------------------+\n| {\"id\": 1, \"name\": \"Ayesha Khan\", \"orders\": [{\"id\": 1, \"total\": 11000.00}, {\"id\": 2, \"total\": 55000.00}]} |\n+----------------------------------------------------------------------------------------------------------+",
+      "notes": [
+        "`JSON_OBJECTAGG(key, value)` builds one object from rows. The order of elements in `JSON_ARRAYAGG()` is not guaranteed."
+      ],
+      "tags": [
+        "json_object",
+        "json_array",
+        "json_arrayagg",
+        "json_objectagg",
+        "api"
+      ]
+    },
+    {
+      "id": "json-modify",
+      "category": "json",
+      "title": "Modify JSON: JSON_SET, JSON_REPLACE, JSON_REMOVE",
+      "summary": "Change parts of a JSON document in place without rewriting it in application code.",
+      "code": "UPDATE products\nSET attributes = JSON_SET(attributes, '$.color', 'grey', '$.warranty_years', 2)\nWHERE sku = 'KB-01';\n\nUPDATE products\nSET attributes = JSON_REMOVE(attributes, '$.switches')\nWHERE sku = 'KB-01';\n\nSELECT attributes FROM products WHERE sku = 'KB-01';",
+      "output": "+-----------------------------------------------------------+\n| attributes                                                |\n+-----------------------------------------------------------+\n| {\"color\": \"grey\", \"wireless\": false, \"warranty_years\": 2} |\n+-----------------------------------------------------------+",
+      "notes": [
+        "`JSON_SET` inserts or replaces, `JSON_INSERT` only adds missing keys, `JSON_REPLACE` only changes existing keys.",
+        "`JSON_ARRAY_APPEND(doc, '$.ports', 'USB')` adds to an array."
+      ],
+      "tags": [
+        "json_set",
+        "json_replace",
+        "json_remove",
+        "json_insert",
+        "update json"
+      ]
+    },
+    {
+      "id": "json-member-of",
+      "category": "json",
+      "title": "MEMBER OF and JSON_OVERLAPS",
+      "since": "8.0.17",
+      "summary": "Test whether a value is in a JSON array, or two arrays share an element.",
+      "code": "SELECT 'DP' MEMBER OF (attributes->'$.ports')          AS has_dp,\n       JSON_OVERLAPS(attributes->'$.ports', '[\"VGA\", \"HDMI\"]') AS any_match\nFROM products\nWHERE sku = 'MN-27';",
+      "output": "+--------+-----------+\n| has_dp | any_match |\n+--------+-----------+\n|      1 |         1 |\n+--------+-----------+",
+      "notes": [
+        "Both can use a multi-valued index (see Indexes and EXPLAIN)."
+      ],
+      "tags": [
+        "member of",
+        "json_overlaps",
+        "json array",
+        "contains"
+      ]
+    },
+    {
+      "id": "json-table",
+      "category": "json",
+      "title": "JSON_TABLE: turn JSON into rows",
+      "since": "8.0.4",
+      "summary": "Expand a JSON array into a relational table you can join, filter and aggregate.",
+      "code": "SELECT p.sku, jt.port\nFROM products p,\n     JSON_TABLE(\n       p.attributes,\n       '$.ports[*]' COLUMNS (port VARCHAR(10) PATH '$')\n     ) AS jt\nORDER BY p.sku, jt.port;\n\nSELECT *\nFROM JSON_TABLE(\n  '[{\"sku\": \"A1\", \"qty\": 2}, {\"sku\": \"B2\", \"qty\": 5}]',\n  '$[*]' COLUMNS (\n    row_no FOR ORDINALITY,\n    sku VARCHAR(10) PATH '$.sku',\n    qty INT PATH '$.qty'\n  )\n) AS items;",
+      "output": "+-------+------+\n| sku   | port |\n+-------+------+\n| MN-27 | DP   |\n| MN-27 | HDMI |\n+-------+------+\n+--------+------+------+\n| row_no | sku  | qty  |\n+--------+------+------+\n|      1 | A1   |    2 |\n|      2 | B2   |    5 |\n+--------+------+------+",
+      "tags": [
+        "json_table",
+        "unnest",
+        "json to rows",
+        "explode"
+      ]
+    },
+    {
+      "id": "json-validation",
+      "category": "json",
+      "title": "JSON_VALID, JSON_TYPE, JSON_SCHEMA_VALID",
+      "summary": "Validate documents and inspect value types.",
+      "code": "SELECT JSON_VALID('{\"a\": 1}')                    AS valid,\n       JSON_VALID('{a: 1}')                      AS invalid,\n       JSON_TYPE('[1, 2]')                       AS type_of,\n       JSON_SCHEMA_VALID('{\"type\": \"object\", \"required\": [\"id\"]}', '{\"id\": 7}') AS schema_ok;",
+      "output": "+-------+---------+---------+-----------+\n| valid | invalid | type_of | schema_ok |\n+-------+---------+---------+-----------+\n|     1 |       0 | ARRAY   |         1 |\n+-------+---------+---------+-----------+",
+      "notes": [
+        "A `JSON` column already rejects invalid JSON on insert. `JSON_SCHEMA_VALID()` (8.0.17+) can back a `CHECK` constraint."
+      ],
+      "tags": [
+        "json_valid",
+        "json_type",
+        "json schema",
+        "validation"
+      ]
+    },
+    {
+      "id": "json-pretty-keys",
+      "category": "json",
+      "title": "JSON_PRETTY, JSON_KEYS, JSON_LENGTH",
+      "summary": "Explore unknown JSON: list keys, count elements, print it readably.",
+      "code": "SELECT JSON_KEYS(attributes)              AS json_keys,\n       JSON_LENGTH(attributes->'$.ports') AS ports\nFROM products WHERE sku = 'MN-27';\n\nSELECT JSON_PRETTY(attributes) AS pretty FROM products WHERE sku = 'MN-27'\\G",
+      "output": "+----------------------------+-------+\n| json_keys                  | ports |\n+----------------------------+-------+\n| [\"size\", \"panel\", \"ports\"] |     2 |\n+----------------------------+-------+\n*************************** 1. row ***************************\npretty: {\n  \"size\": 27,\n  \"panel\": \"IPS\",\n  \"ports\": [\n    \"HDMI\",\n    \"DP\"\n  ]\n}",
+      "tags": [
+        "json_pretty",
+        "json_keys",
+        "json_length",
+        "inspect"
       ]
     }
   ]
