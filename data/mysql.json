@@ -17,6 +17,21 @@
       "id": "dml",
       "name": "Insert, update, delete",
       "description": "Writing data: multi-row inserts, upserts, joins in UPDATE and DELETE."
+    },
+    {
+      "id": "select",
+      "name": "Select and filter",
+      "description": "Filtering, sorting, paging, CASE, NULL handling, set operations and common functions."
+    },
+    {
+      "id": "joins",
+      "name": "Joins and subqueries",
+      "description": "Inner, outer, self and anti joins, EXISTS, derived tables and LATERAL."
+    },
+    {
+      "id": "aggregation",
+      "name": "Aggregation",
+      "description": "GROUP BY, HAVING, conditional counts, GROUP_CONCAT and ROLLUP."
     }
   ],
   "entries": [
@@ -482,6 +497,488 @@
         "values",
         "table statement",
         "row constructor"
+      ]
+    },
+    {
+      "id": "select-where",
+      "category": "select",
+      "title": "SELECT with WHERE, IN, BETWEEN, LIKE",
+      "summary": "The filtering operators you use every day.",
+      "code": "SELECT id, name, category, price\nFROM products\nWHERE category IN ('peripherals', 'accessories')\n  AND price BETWEEN 1000 AND 9000\n  AND name LIKE '%e%'\nORDER BY price DESC;",
+      "output": "+----+---------------------+-------------+---------+\n| id | name                | category    | price   |\n+----+---------------------+-------------+---------+\n|  1 | Mechanical Keyboard | peripherals | 8500.00 |\n|  2 | Wireless Mouse      | peripherals | 2500.00 |\n+----+---------------------+-------------+---------+",
+      "notes": [
+        "`BETWEEN a AND b` includes both ends.",
+        "In `LIKE`, `%` matches any run of characters and `_` exactly one. Escape them with a backslash: `LIKE '100\\%'`."
+      ],
+      "tags": [
+        "where",
+        "in",
+        "between",
+        "like",
+        "filter"
+      ]
+    },
+    {
+      "id": "order-limit-offset",
+      "category": "select",
+      "title": "ORDER BY, LIMIT and OFFSET",
+      "summary": "Sort, then page through results.",
+      "code": "SELECT id, name, price\nFROM products\nORDER BY price DESC, id\nLIMIT 2 OFFSET 1;",
+      "output": "+----+---------------------+---------+\n| id | name                | price   |\n+----+---------------------+---------+\n|  1 | Mechanical Keyboard | 8500.00 |\n|  4 | USB-C Hub           | 4200.00 |\n+----+---------------------+---------+",
+      "notes": [
+        "`LIMIT 1, 2` is the same as `LIMIT 2 OFFSET 1` (offset first in the comma form).",
+        "Large offsets are slow because skipped rows are still read. For deep pages use keyset pagination: `WHERE id > :last_id ORDER BY id LIMIT 20`.",
+        "Always add a unique column (like `id`) to `ORDER BY`, or rows with equal values may come back in any order."
+      ],
+      "tags": [
+        "order by",
+        "limit",
+        "offset",
+        "pagination",
+        "sort"
+      ]
+    },
+    {
+      "id": "null-handling",
+      "category": "select",
+      "title": "NULL: IS NULL, COALESCE, IFNULL, <=>",
+      "summary": "NULL means unknown, so `= NULL` never matches. Use the NULL-aware operators.",
+      "code": "SELECT name,\n       city,\n       city IS NULL            AS no_city,\n       COALESCE(city, 'n/a')   AS city_or_default,\n       city <=> NULL           AS null_safe_equal\nFROM customers\nWHERE id IN (4, 5)\nORDER BY id;",
+      "output": "+-------------+-----------+---------+-----------------+-----------------+\n| name        | city      | no_city | city_or_default | null_safe_equal |\n+-------------+-----------+---------+-----------------+-----------------+\n| Usman Tariq | Islamabad |       0 | Islamabad       |               0 |\n| Hina Raza   | NULL      |       1 | n/a             |               1 |\n+-------------+-----------+---------+-----------------+-----------------+",
+      "notes": [
+        "`COALESCE()` takes any number of arguments and returns the first non-NULL one. `IFNULL(a, b)` takes exactly two.",
+        "`<=>` is \"NULL-safe equals\": `NULL <=> NULL` is 1, `NULL = NULL` is NULL."
+      ],
+      "tags": [
+        "null",
+        "is null",
+        "coalesce",
+        "ifnull",
+        "<=>"
+      ]
+    },
+    {
+      "id": "case-expression",
+      "category": "select",
+      "title": "CASE and IF()",
+      "summary": "Conditional values inside a query.",
+      "code": "SELECT name,\n       stock,\n       CASE\n         WHEN stock = 0 THEN 'out of stock'\n         WHEN stock < 10 THEN 'low'\n         ELSE 'ok'\n       END AS stock_level,\n       IF(price > 10000, 'premium', 'standard') AS tier\nFROM products\nORDER BY id;",
+      "output": "+---------------------+-------+--------------+----------+\n| name                | stock | stock_level  | tier     |\n+---------------------+-------+--------------+----------+\n| Mechanical Keyboard |    12 | ok           | standard |\n| Wireless Mouse      |    40 | ok           | standard |\n| 27in Monitor        |     5 | low          | premium  |\n| USB-C Hub           |     0 | out of stock | standard |\n| HDMI Cable          |    75 | ok           | standard |\n+---------------------+-------+--------------+----------+",
+      "tags": [
+        "case when",
+        "if",
+        "conditional"
+      ]
+    },
+    {
+      "id": "distinct",
+      "category": "select",
+      "title": "DISTINCT",
+      "summary": "Remove duplicate rows from the result. Applies to the whole selected row.",
+      "code": "SELECT DISTINCT city\nFROM customers\nWHERE city IS NOT NULL\nORDER BY city;\n\nSELECT COUNT(DISTINCT city) AS cities FROM customers;",
+      "output": "+-----------+\n| city      |\n+-----------+\n| Islamabad |\n| Karachi   |\n| Lahore    |\n+-----------+\n+--------+\n| cities |\n+--------+\n|      3 |\n+--------+",
+      "notes": [
+        "`COUNT(DISTINCT col)` ignores NULLs."
+      ],
+      "tags": [
+        "distinct",
+        "unique values",
+        "duplicates"
+      ]
+    },
+    {
+      "id": "string-functions",
+      "category": "select",
+      "title": "String functions",
+      "summary": "Concatenate, cut, pad, search and replace text.",
+      "code": "SELECT CONCAT(name, ' <', email, '>')        AS contact,\n       CONCAT_WS(', ', name, city)           AS name_city,\n       UPPER(LEFT(name, 3))                  AS code,\n       SUBSTRING_INDEX(email, '@', -1)       AS domain,\n       LPAD(id, 5, '0')                      AS padded_id,\n       REPLACE(email, 'example', 'mail')     AS replaced\nFROM customers\nWHERE id IN (1, 5)\nORDER BY id;",
+      "output": "+----------------------------------+---------------------+------+-------------+-----------+-----------------+\n| contact                          | name_city           | code | domain      | padded_id | replaced        |\n+----------------------------------+---------------------+------+-------------+-----------+-----------------+\n| Ayesha Khan <ayesha@example.com> | Ayesha Khan, Lahore | AYE  | example.com | 00001     | ayesha@mail.com |\n| Hina Raza <hina@example.com>     | Hina Raza           | HIN  | example.com | 00005     | hina@mail.com   |\n+----------------------------------+---------------------+------+-------------+-----------+-----------------+",
+      "notes": [
+        "`CONCAT()` returns NULL if any argument is NULL; `CONCAT_WS()` skips NULLs (see the second row).",
+        "`LENGTH()` counts bytes, `CHAR_LENGTH()` counts characters."
+      ],
+      "tags": [
+        "concat",
+        "concat_ws",
+        "substring",
+        "substring_index",
+        "lpad",
+        "replace",
+        "upper"
+      ]
+    },
+    {
+      "id": "date-functions",
+      "category": "select",
+      "title": "Date and time functions",
+      "summary": "Format, add, subtract and diff dates.",
+      "code": "SELECT DATE_FORMAT('2026-12-16 18:05:00', '%d %b %Y, %h:%i %p') AS formatted,\n       DATE_ADD('2026-12-16', INTERVAL 1 MONTH)                 AS plus_month,\n       '2026-01-31' + INTERVAL 1 MONTH                           AS end_of_feb,\n       DATEDIFF('2026-12-25', '2026-12-16')                      AS days_left,\n       TIMESTAMPDIFF(HOUR, '2026-12-16 08:00', '2026-12-17 10:30') AS hours,\n       LAST_DAY('2026-02-10')                                    AS last_day,\n       DAYNAME('2026-12-16')                                     AS weekday;",
+      "output": "+-----------------------+------------+------------+-----------+-------+------------+-----------+\n| formatted             | plus_month | end_of_feb | days_left | hours | last_day   | weekday   |\n+-----------------------+------------+------------+-----------+-------+------------+-----------+\n| 16 Dec 2026, 06:05 PM | 2027-01-16 | 2026-02-28 |         9 |    26 | 2026-02-28 | Wednesday |\n+-----------------------+------------+------------+-----------+-------+------------+-----------+",
+      "notes": [
+        "Adding a month to Jan 31 clamps to the last day of February.",
+        "`NOW()` is the statement start time; `SYSDATE()` is the exact call time. `CURDATE()` is today's date.",
+        "Filter on ranges, not functions: `created_at >= '2026-06-01' AND created_at < '2026-07-01'` can use an index, `MONTH(created_at) = 6` cannot."
+      ],
+      "tags": [
+        "date_format",
+        "date_add",
+        "interval",
+        "datediff",
+        "timestampdiff",
+        "now",
+        "dates"
+      ]
+    },
+    {
+      "id": "regexp",
+      "category": "select",
+      "title": "REGEXP_LIKE, REGEXP_REPLACE, REGEXP_SUBSTR",
+      "since": "8.0.4",
+      "summary": "Regular expressions with the ICU library: match, replace and extract.",
+      "code": "SELECT sku,\n       REGEXP_LIKE(sku, '^[A-Z]{2}-0[0-9]$')   AS matches,\n       REGEXP_REPLACE(sku, '[0-9]+', '#')      AS masked,\n       REGEXP_SUBSTR(name, '[0-9]+')           AS first_number\nFROM products\nORDER BY id;",
+      "output": "+-------+---------+--------+--------------+\n| sku   | matches | masked | first_number |\n+-------+---------+--------+--------------+\n| KB-01 |       1 | KB-#   | NULL         |\n| MS-02 |       1 | MS-#   | NULL         |\n| MN-27 |       0 | MN-#   | 27           |\n| HD-01 |       1 | HD-#   | NULL         |\n| CB-03 |       1 | CB-#   | NULL         |\n+-------+---------+--------+--------------+",
+      "notes": [
+        "`col REGEXP 'pattern'` (or `RLIKE`) is the operator form of `REGEXP_LIKE()`."
+      ],
+      "tags": [
+        "regex",
+        "regexp",
+        "regexp_replace",
+        "pattern"
+      ]
+    },
+    {
+      "id": "union",
+      "category": "select",
+      "title": "UNION and UNION ALL",
+      "summary": "Stack the results of two queries. `UNION` removes duplicates, `UNION ALL` keeps them and is faster.",
+      "code": "SELECT city FROM customers WHERE city = 'Lahore'\nUNION ALL\nSELECT 'Lahore'\nUNION\nSELECT 'Karachi'\nORDER BY city;",
+      "output": "+---------+\n| city    |\n+---------+\n| Karachi |\n| Lahore  |\n+---------+",
+      "notes": [
+        "Each `SELECT` must return the same number of columns. Column names come from the first one.",
+        "Mixing them: a `UNION` (distinct) removes duplicates from everything to its left."
+      ],
+      "tags": [
+        "union",
+        "union all",
+        "combine"
+      ]
+    },
+    {
+      "id": "intersect-except",
+      "category": "select",
+      "title": "INTERSECT and EXCEPT",
+      "since": "8.0.31",
+      "summary": "Rows in both results, or rows in the first result but not the second.",
+      "code": "-- Customers who have orders\nSELECT id FROM customers\nINTERSECT\nSELECT customer_id FROM orders\nORDER BY id;\n\n-- Customers without orders\nSELECT id FROM customers\nEXCEPT\nSELECT customer_id FROM orders;",
+      "output": "+----+\n| id |\n+----+\n|  1 |\n|  2 |\n|  3 |\n|  4 |\n+----+\n+----+\n| id |\n+----+\n|  5 |\n+----+",
+      "notes": [
+        "Before 8.0.31 use `IN`/`EXISTS` and `NOT EXISTS` (or a `LEFT JOIN ... IS NULL`)."
+      ],
+      "tags": [
+        "intersect",
+        "except",
+        "minus",
+        "set operations"
+      ]
+    },
+    {
+      "id": "cast-convert",
+      "category": "select",
+      "title": "CAST and type conversion",
+      "summary": "Convert between strings, numbers, dates and JSON explicitly instead of relying on implicit rules.",
+      "code": "SELECT CAST('42' AS UNSIGNED)          AS to_int,\n       CAST(3.75 AS SIGNED)            AS rounded,\n       CAST('2026-12-16' AS DATE)      AS to_date,\n       CAST(19.5 AS CHAR)              AS to_string,\n       CAST('{\"a\": 1}' AS JSON)        AS to_json,\n       CONVERT('abc' USING utf8mb4)    AS converted;",
+      "output": "+--------+---------+------------+-----------+----------+-----------+\n| to_int | rounded | to_date    | to_string | to_json  | converted |\n+--------+---------+------------+-----------+----------+-----------+\n|     42 |       4 | 2026-12-16 | 19.5      | {\"a\": 1} | abc       |\n+--------+---------+------------+-----------+----------+-----------+",
+      "notes": [
+        "Casting a decimal to `SIGNED` rounds it (3.75 becomes 4)."
+      ],
+      "tags": [
+        "cast",
+        "convert",
+        "types",
+        "signed",
+        "unsigned"
+      ]
+    },
+    {
+      "id": "inner-join",
+      "category": "joins",
+      "title": "INNER JOIN",
+      "summary": "Rows that have a match in both tables.",
+      "code": "SELECT o.id AS order_id, c.name, o.status, o.total\nFROM orders o\nINNER JOIN customers c ON c.id = o.customer_id\nWHERE o.status <> 'cancelled'\nORDER BY o.id\nLIMIT 4;",
+      "output": "+----------+-------------+---------+----------+\n| order_id | name        | status  | total    |\n+----------+-------------+---------+----------+\n|        1 | Ayesha Khan | paid    | 11000.00 |\n|        2 | Ayesha Khan | shipped | 55000.00 |\n|        3 | Bilal Ahmed | paid    |  3400.00 |\n|        4 | Sara Malik  | pending |  8500.00 |\n+----------+-------------+---------+----------+",
+      "notes": [
+        "`JOIN` alone means `INNER JOIN`. Index the join columns (foreign keys are indexed automatically)."
+      ],
+      "tags": [
+        "inner join",
+        "join",
+        "on"
+      ]
+    },
+    {
+      "id": "left-join",
+      "category": "joins",
+      "title": "LEFT JOIN",
+      "summary": "All rows from the left table, with NULLs where the right table has no match.",
+      "code": "SELECT c.name, COUNT(o.id) AS orders\nFROM customers c\nLEFT JOIN orders o ON o.customer_id = c.id\nGROUP BY c.id, c.name\nORDER BY c.id;",
+      "output": "+-------------+--------+\n| name        | orders |\n+-------------+--------+\n| Ayesha Khan |      2 |\n| Bilal Ahmed |      2 |\n| Sara Malik  |      2 |\n| Usman Tariq |      1 |\n| Hina Raza   |      0 |\n+-------------+--------+",
+      "notes": [
+        "Count a column from the right table (`COUNT(o.id)`), not `COUNT(*)`, or customers without orders count as 1.",
+        "A condition on the right table belongs in `ON`. Putting it in `WHERE` turns the LEFT JOIN back into an inner join."
+      ],
+      "tags": [
+        "left join",
+        "outer join",
+        "left outer join"
+      ]
+    },
+    {
+      "id": "left-join-filter-gotcha",
+      "category": "joins",
+      "title": "Filtering a LEFT JOIN: ON vs WHERE",
+      "summary": "Same condition, different place, different result.",
+      "code": "-- Condition in ON: every customer kept, only paid orders joined\nSELECT c.name, o.id AS paid_order\nFROM customers c\nLEFT JOIN orders o ON o.customer_id = c.id AND o.status = 'paid'\nWHERE c.id IN (3, 4)\nORDER BY c.id;\n\n-- Condition in WHERE: customers without a paid order disappear\nSELECT c.name, o.id AS paid_order\nFROM customers c\nLEFT JOIN orders o ON o.customer_id = c.id\nWHERE c.id IN (3, 4) AND o.status = 'paid'\nORDER BY c.id;",
+      "output": "+-------------+------------+\n| name        | paid_order |\n+-------------+------------+\n| Sara Malik  |       NULL |\n| Usman Tariq |          6 |\n+-------------+------------+\n+-------------+------------+\n| name        | paid_order |\n+-------------+------------+\n| Usman Tariq |          6 |\n+-------------+------------+",
+      "tags": [
+        "left join",
+        "where",
+        "on",
+        "gotcha"
+      ]
+    },
+    {
+      "id": "anti-join",
+      "category": "joins",
+      "title": "Rows without a match: NOT EXISTS / LEFT JOIN IS NULL",
+      "summary": "Find customers who never ordered, products never sold, and so on.",
+      "code": "SELECT c.id, c.name\nFROM customers c\nWHERE NOT EXISTS (SELECT 1 FROM orders o WHERE o.customer_id = c.id);\n\nSELECT p.sku, p.name\nFROM products p\nLEFT JOIN order_items oi ON oi.product_id = p.id\nWHERE oi.product_id IS NULL;",
+      "output": "+----+-----------+\n| id | name      |\n+----+-----------+\n|  5 | Hina Raza |\n+----+-----------+",
+      "notes": [
+        "Avoid `NOT IN (subquery)` when the subquery can return NULL: it then matches nothing (see Common gotchas)."
+      ],
+      "tags": [
+        "anti join",
+        "not exists",
+        "is null",
+        "missing",
+        "orphans"
+      ]
+    },
+    {
+      "id": "exists-semi-join",
+      "category": "joins",
+      "title": "EXISTS and IN subqueries",
+      "summary": "Keep rows that have at least one match, without duplicating them like a join would.",
+      "code": "SELECT name\nFROM customers c\nWHERE EXISTS (\n  SELECT 1 FROM orders o\n  WHERE o.customer_id = c.id AND o.total > 50000\n);\n\nSELECT name FROM products\nWHERE id IN (SELECT product_id FROM order_items WHERE qty > 1);",
+      "output": "+-------------+\n| name        |\n+-------------+\n| Ayesha Khan |\n| Usman Tariq |\n+-------------+\n+------------+\n| name       |\n+------------+\n| HDMI Cable |\n+------------+",
+      "tags": [
+        "exists",
+        "in",
+        "subquery",
+        "semi join"
+      ]
+    },
+    {
+      "id": "self-join",
+      "category": "joins",
+      "title": "Self join",
+      "summary": "Join a table to itself, e.g. employees to their managers.",
+      "code": "SELECT e.name AS employee, m.name AS manager\nFROM employees e\nLEFT JOIN employees m ON m.id = e.manager_id\nORDER BY e.id;",
+      "output": "+------------+------------+\n| employee   | manager    |\n+------------+------------+\n| Zara (CEO) | NULL       |\n| Imran      | Zara (CEO) |\n| Fatima     | Imran      |\n| Ali        | Imran      |\n| Nadia      | Zara (CEO) |\n| Kamran     | Nadia      |\n| Mehwish    | Fatima     |\n+------------+------------+",
+      "tags": [
+        "self join",
+        "hierarchy",
+        "manager",
+        "alias"
+      ]
+    },
+    {
+      "id": "multi-join",
+      "category": "joins",
+      "title": "Joining several tables",
+      "summary": "Chain joins to walk from orders to items to products.",
+      "code": "SELECT o.id AS order_id, c.name AS customer, p.name AS product, oi.qty\nFROM orders o\nJOIN customers c    ON c.id = o.customer_id\nJOIN order_items oi ON oi.order_id = o.id\nJOIN products p     ON p.id = oi.product_id\nWHERE o.id IN (1, 6)\nORDER BY o.id, p.id;",
+      "output": "+----------+-------------+---------------------+-----+\n| order_id | customer    | product             | qty |\n+----------+-------------+---------------------+-----+\n|        1 | Ayesha Khan | Mechanical Keyboard |   1 |\n|        1 | Ayesha Khan | Wireless Mouse      |   1 |\n|        6 | Usman Tariq | 27in Monitor        |   1 |\n|        6 | Usman Tariq | USB-C Hub           |   1 |\n+----------+-------------+---------------------+-----+",
+      "tags": [
+        "join",
+        "multiple joins"
+      ]
+    },
+    {
+      "id": "cross-join",
+      "category": "joins",
+      "title": "CROSS JOIN",
+      "summary": "Every combination of rows from both sides. Useful for building grids or calendars.",
+      "code": "SELECT s.size, col.color\nFROM (SELECT 'S' AS size UNION ALL SELECT 'M') s\nCROSS JOIN (SELECT 'red' AS color UNION ALL SELECT 'blue') col\nORDER BY s.size DESC, col.color DESC;",
+      "output": "+------+-------+\n| size | color |\n+------+-------+\n| S    | red   |\n| S    | blue  |\n| M    | red   |\n| M    | blue  |\n+------+-------+",
+      "tags": [
+        "cross join",
+        "cartesian product",
+        "combinations"
+      ]
+    },
+    {
+      "id": "full-outer-join",
+      "category": "joins",
+      "title": "FULL OUTER JOIN (emulated)",
+      "summary": "MySQL has no FULL OUTER JOIN. Combine a LEFT and a RIGHT join with UNION.",
+      "code": "CREATE TABLE a (id INT);\nCREATE TABLE b (id INT);\nINSERT INTO a VALUES (1), (2);\nINSERT INTO b VALUES (2), (3);\n\nSELECT a.id AS a_id, b.id AS b_id FROM a LEFT JOIN b ON b.id = a.id\nUNION\nSELECT a.id, b.id FROM a RIGHT JOIN b ON b.id = a.id\nORDER BY COALESCE(a_id, b_id);",
+      "output": "+------+------+\n| a_id | b_id |\n+------+------+\n|    1 | NULL |\n|    2 |    2 |\n| NULL |    3 |\n+------+------+",
+      "tags": [
+        "full outer join",
+        "union",
+        "right join"
+      ]
+    },
+    {
+      "id": "derived-table",
+      "category": "joins",
+      "title": "Derived tables (subquery in FROM)",
+      "summary": "Aggregate first, then join or filter the aggregated result.",
+      "code": "SELECT c.name, t.spent\nFROM (\n  SELECT customer_id, SUM(total) AS spent\n  FROM orders\n  WHERE status <> 'cancelled'\n  GROUP BY customer_id\n) AS t\nJOIN customers c ON c.id = t.customer_id\nORDER BY t.spent DESC;",
+      "output": "+-------------+----------+\n| name        | spent    |\n+-------------+----------+\n| Ayesha Khan | 66000.00 |\n| Usman Tariq | 59200.00 |\n| Sara Malik  |  8500.00 |\n| Bilal Ahmed |  5200.00 |\n+-------------+----------+",
+      "notes": [
+        "Every derived table needs an alias. A CTE (`WITH`) is often easier to read."
+      ],
+      "tags": [
+        "derived table",
+        "subquery",
+        "from subquery"
+      ]
+    },
+    {
+      "id": "lateral-join",
+      "category": "joins",
+      "title": "LATERAL derived tables",
+      "since": "8.0.14",
+      "summary": "A subquery in FROM that can reference columns of tables to its left, e.g. \"latest order per customer\".",
+      "code": "SELECT c.name, last_order.id AS last_order_id, last_order.created_at\nFROM customers c\nJOIN LATERAL (\n  SELECT o.id, o.created_at\n  FROM orders o\n  WHERE o.customer_id = c.id\n  ORDER BY o.created_at DESC\n  LIMIT 1\n) AS last_order\nORDER BY c.id;",
+      "output": "+-------------+---------------+---------------------+\n| name        | last_order_id | created_at          |\n+-------------+---------------+---------------------+\n| Ayesha Khan |             2 | 2026-06-15 14:20:00 |\n| Bilal Ahmed |             7 | 2026-08-01 17:00:00 |\n| Sara Malik  |             5 | 2026-07-03 09:00:00 |\n| Usman Tariq |             6 | 2026-07-10 13:30:00 |\n+-------------+---------------+---------------------+",
+      "tags": [
+        "lateral",
+        "top n per group",
+        "latest per group",
+        "correlated"
+      ]
+    },
+    {
+      "id": "correlated-subquery",
+      "category": "joins",
+      "title": "Correlated subquery in SELECT",
+      "summary": "A subquery that runs per outer row. Fine for small results; check EXPLAIN for big ones.",
+      "code": "SELECT p.name,\n       (SELECT COALESCE(SUM(oi.qty), 0)\n        FROM order_items oi\n        WHERE oi.product_id = p.id) AS units_sold\nFROM products p\nORDER BY units_sold DESC, p.id;",
+      "output": "+---------------------+------------+\n| name                | units_sold |\n+---------------------+------------+\n| Wireless Mouse      |          3 |\n| HDMI Cable          |          3 |\n| Mechanical Keyboard |          2 |\n| 27in Monitor        |          2 |\n| USB-C Hub           |          1 |\n+---------------------+------------+",
+      "tags": [
+        "correlated subquery",
+        "scalar subquery"
+      ]
+    },
+    {
+      "id": "aggregate-functions",
+      "category": "aggregation",
+      "title": "COUNT, SUM, AVG, MIN, MAX",
+      "summary": "Summaries over all rows, or per group with GROUP BY.",
+      "code": "SELECT COUNT(*)            AS orders,\n       COUNT(DISTINCT customer_id) AS customers,\n       SUM(total)          AS revenue,\n       ROUND(AVG(total), 2) AS avg_order,\n       MIN(created_at)     AS first_order,\n       MAX(total)          AS biggest\nFROM orders\nWHERE status <> 'cancelled';",
+      "output": "+--------+-----------+-----------+-----------+---------------------+----------+\n| orders | customers | revenue   | avg_order | first_order         | biggest  |\n+--------+-----------+-----------+-----------+---------------------+----------+\n|      6 |         4 | 138900.00 |  23150.00 | 2026-06-01 10:00:00 | 59200.00 |\n+--------+-----------+-----------+-----------+---------------------+----------+",
+      "notes": [
+        "`COUNT(*)` counts rows; `COUNT(col)` counts non-NULL values of `col`.",
+        "On zero rows `SUM()` returns NULL, not 0. Wrap it: `COALESCE(SUM(x), 0)`."
+      ],
+      "tags": [
+        "count",
+        "sum",
+        "avg",
+        "min",
+        "max",
+        "aggregate"
+      ]
+    },
+    {
+      "id": "group-by-having",
+      "category": "aggregation",
+      "title": "GROUP BY and HAVING",
+      "summary": "`WHERE` filters rows before grouping, `HAVING` filters groups after aggregation.",
+      "code": "SELECT customer_id,\n       COUNT(*)   AS orders,\n       SUM(total) AS spent\nFROM orders\nWHERE status <> 'cancelled'\nGROUP BY customer_id\nHAVING SUM(total) > 10000\nORDER BY spent DESC;",
+      "output": "+-------------+--------+----------+\n| customer_id | orders | spent    |\n+-------------+--------+----------+\n|           1 |      2 | 66000.00 |\n|           4 |      1 | 59200.00 |\n+-------------+--------+----------+",
+      "notes": [
+        "Since MySQL 8.0, `GROUP BY` no longer sorts implicitly. Add `ORDER BY` when order matters."
+      ],
+      "tags": [
+        "group by",
+        "having",
+        "aggregate"
+      ]
+    },
+    {
+      "id": "conditional-aggregation",
+      "category": "aggregation",
+      "title": "Conditional counts and pivots",
+      "summary": "Count or sum only matching rows inside one query, turning rows into columns.",
+      "code": "SELECT DATE_FORMAT(created_at, '%Y-%m') AS month,\n       COUNT(*)                          AS orders,\n       SUM(status = 'paid')              AS paid,\n       SUM(status = 'shipped')           AS shipped,\n       SUM(CASE WHEN status = 'cancelled' THEN total ELSE 0 END) AS cancelled_value\nFROM orders\nGROUP BY month\nORDER BY month;",
+      "output": "+---------+--------+------+---------+-----------------+\n| month   | orders | paid | shipped | cancelled_value |\n+---------+--------+------+---------+-----------------+\n| 2026-06 |      3 |    2 |       1 |            0.00 |\n| 2026-07 |      3 |    1 |       0 |         2500.00 |\n| 2026-08 |      1 |    0 |       1 |            0.00 |\n+---------+--------+------+---------+-----------------+",
+      "notes": [
+        "A comparison is 1 or 0 in MySQL, so `SUM(condition)` counts matches. `COUNT(CASE WHEN ... THEN 1 END)` is the portable form."
+      ],
+      "tags": [
+        "pivot",
+        "conditional aggregation",
+        "sum case",
+        "crosstab"
+      ]
+    },
+    {
+      "id": "group-concat",
+      "category": "aggregation",
+      "title": "GROUP_CONCAT",
+      "summary": "Join the values of each group into one string.",
+      "code": "SELECT city,\n       GROUP_CONCAT(name ORDER BY name SEPARATOR ', ') AS customers\nFROM customers\nWHERE city IS NOT NULL\nGROUP BY city\nORDER BY city;",
+      "output": "+-----------+-------------------------+\n| city      | customers               |\n+-----------+-------------------------+\n| Islamabad | Usman Tariq             |\n| Karachi   | Bilal Ahmed             |\n| Lahore    | Ayesha Khan, Sara Malik |\n+-----------+-------------------------+",
+      "notes": [
+        "Results are cut at `group_concat_max_len` (1024 bytes by default) with only a warning. Raise it with `SET SESSION group_concat_max_len = 1000000;`.",
+        "For JSON output use `JSON_ARRAYAGG()`."
+      ],
+      "tags": [
+        "group_concat",
+        "string_agg",
+        "list",
+        "concatenate"
+      ]
+    },
+    {
+      "id": "with-rollup",
+      "category": "aggregation",
+      "title": "WITH ROLLUP subtotals",
+      "summary": "Add subtotal and grand total rows. `GROUPING()` tells you which rows are totals.",
+      "code": "SELECT IF(GROUPING(category), 'ALL', category) AS category_label,\n       SUM(stock) AS units\nFROM products\nGROUP BY category WITH ROLLUP;",
+      "output": "+----------------+-------+\n| category_label | units |\n+----------------+-------+\n| accessories    |    75 |\n| displays       |     5 |\n| peripherals    |    52 |\n| ALL            |   132 |\n+----------------+-------+",
+      "notes": [
+        "`GROUPING()` is available since 8.0.1. Since 8.0.12 you can also `ORDER BY` a rollup query."
+      ],
+      "tags": [
+        "rollup",
+        "subtotal",
+        "grand total",
+        "grouping"
+      ]
+    },
+    {
+      "id": "only-full-group-by",
+      "category": "aggregation",
+      "title": "ONLY_FULL_GROUP_BY and ANY_VALUE()",
+      "summary": "Every selected column must be grouped or aggregated. `ANY_VALUE()` says \"any row's value is fine\".",
+      "code": "SELECT customer_id, status, COUNT(*) FROM orders GROUP BY customer_id;\n\nSELECT customer_id, ANY_VALUE(status) AS some_status, COUNT(*) AS orders\nFROM orders\nGROUP BY customer_id\nORDER BY customer_id\nLIMIT 2;",
+      "output": "ERROR 1055 (42000): Expression #2 of SELECT list is not in GROUP BY clause and contains nonaggregated column 'cheatsheet_verify.orders.status' which is not functionally dependent on columns in GROUP BY clause; this is incompatible with sql_mode=only_full_group_by\n+-------------+-------------+--------+\n| customer_id | some_status | orders |\n+-------------+-------------+--------+\n|           1 | paid        |      2 |\n|           2 | paid        |      2 |\n+-------------+-------------+--------+",
+      "expectError": 1055,
+      "notes": [
+        "`ONLY_FULL_GROUP_BY` is in the default `sql_mode` since 5.7. Fix the query rather than removing the mode.",
+        "Columns that are functionally dependent on the GROUP BY key (e.g. `c.name` when grouping by the primary key `c.id`) are allowed."
+      ],
+      "tags": [
+        "only_full_group_by",
+        "any_value",
+        "sql_mode",
+        "error 1055"
       ]
     }
   ]
