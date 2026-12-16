@@ -311,6 +311,11 @@ async function start() {
   bindEvents();
   render();
   openHash();
+
+  // Offline cache for repeat visits (needs https or localhost).
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
 }
 
 start();
