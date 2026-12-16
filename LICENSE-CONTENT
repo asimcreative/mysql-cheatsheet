@@ -1,0 +1,19 @@
+Content license
+
+The cheat sheet content in this repository, namely data/mysql.json,
+sql/sample-schema.sql and CHEATSHEET.md, is licensed under the Creative
+Commons Attribution 4.0 International License (CC BY 4.0).
+
+Copyright (c) 2026 Muhammad Asim Saleem
+
+You are free to share and adapt the content for any purpose, even
+commercially, as long as you give appropriate credit, provide a link to the
+license, and indicate if changes were made. Suggested credit:
+
+  "MySQL 8 Cheat Sheet" by Muhammad Asim Saleem
+  (https://github.com/asimcreative/mysql-cheatsheet), CC BY 4.0
+
+Full license text: https://creativecommons.org/licenses/by/4.0/legalcode
+
+The source code (HTML, CSS, JavaScript, scripts and tests) is licensed under
+the MIT License, see LICENSE.
