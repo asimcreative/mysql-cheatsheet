@@ -1,0 +1,488 @@
+{
+  "title": "MySQL 8 Cheat Sheet",
+  "description": "MySQL 8 essentials: DDL, DML, joins, aggregation, window functions, CTEs, JSON functions, indexes and EXPLAIN, transactions, users and privileges, backups and common gotchas.",
+  "testedWith": "MySQL 8.4 LTS",
+  "categories": [
+    {
+      "id": "ddl",
+      "name": "Databases and tables",
+      "description": "Create, alter and drop databases and tables. Constraints, generated columns, foreign keys."
+    },
+    {
+      "id": "types",
+      "name": "Data types",
+      "description": "Picking the right column type for numbers, text, dates, booleans and enums."
+    },
+    {
+      "id": "dml",
+      "name": "Insert, update, delete",
+      "description": "Writing data: multi-row inserts, upserts, joins in UPDATE and DELETE."
+    }
+  ],
+  "entries": [
+    {
+      "id": "create-database",
+      "category": "ddl",
+      "title": "Create and select a database",
+      "summary": "Create a database with an explicit character set and collation, then make it the default.",
+      "code": "CREATE DATABASE IF NOT EXISTS blog\n  CHARACTER SET utf8mb4\n  COLLATE utf8mb4_0900_ai_ci;\n\nUSE blog;\nSELECT DATABASE();\n\nDROP DATABASE blog;",
+      "output": "Note (Code 1007): Can't create database 'blog'; database exists\n+------------+\n| DATABASE() |\n+------------+\n| blog       |\n+------------+",
+      "notes": [
+        "`utf8mb4` is real UTF-8 (emoji included) and the default in MySQL 8.0. Never use `utf8`/`utf8mb3` for new work.",
+        "`utf8mb4_0900_ai_ci` is accent- and case-insensitive. Use `utf8mb4_0900_as_cs` or `utf8mb4_bin` for exact matching."
+      ],
+      "tags": [
+        "create database",
+        "charset",
+        "collation",
+        "utf8mb4",
+        "use"
+      ]
+    },
+    {
+      "id": "create-table",
+      "category": "ddl",
+      "title": "CREATE TABLE with keys and constraints",
+      "summary": "A typical table: auto-increment primary key, NOT NULL columns, defaults, a unique key and a CHECK.",
+      "code": "CREATE TABLE users (\n  id         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,\n  email      VARCHAR(190)    NOT NULL,\n  name       VARCHAR(100)    NOT NULL,\n  age        TINYINT UNSIGNED NULL,\n  is_active  BOOLEAN         NOT NULL DEFAULT TRUE,\n  created_at TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  updated_at TIMESTAMP       NULL ON UPDATE CURRENT_TIMESTAMP,\n  PRIMARY KEY (id),\n  UNIQUE KEY uq_users_email (email),\n  CONSTRAINT chk_users_age CHECK (age BETWEEN 13 AND 120)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;\n\nSHOW COLUMNS FROM users;",
+      "output": "+------------+------------------+------+-----+-------------------+-----------------------------+\n| Field      | Type             | Null | Key | Default           | Extra                       |\n+------------+------------------+------+-----+-------------------+-----------------------------+\n| id         | bigint unsigned  | NO   | PRI | NULL              | auto_increment              |\n| email      | varchar(190)     | NO   | UNI | NULL              |                             |\n| name       | varchar(100)     | NO   |     | NULL              |                             |\n| age        | tinyint unsigned | YES  |     | NULL              |                             |\n| is_active  | tinyint(1)       | NO   |     | 1                 |                             |\n| created_at | timestamp        | NO   |     | CURRENT_TIMESTAMP | DEFAULT_GENERATED           |\n| updated_at | timestamp        | YES  |     | NULL              | on update CURRENT_TIMESTAMP |\n+------------+------------------+------+-----+-------------------+-----------------------------+",
+      "notes": [
+        "`CHECK` constraints are enforced since MySQL 8.0.16. Older versions parsed and silently ignored them.",
+        "InnoDB is the default engine; naming it just documents intent."
+      ],
+      "tags": [
+        "create table",
+        "primary key",
+        "unique",
+        "check",
+        "auto_increment",
+        "default"
+      ]
+    },
+    {
+      "id": "foreign-keys",
+      "category": "ddl",
+      "title": "Foreign keys with ON DELETE / ON UPDATE",
+      "summary": "Keep child rows consistent with their parent. Choose what happens when the parent goes away.",
+      "code": "CREATE TABLE posts (\n  id      INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,\n  title   VARCHAR(200) NOT NULL\n);\n\nCREATE TABLE comments (\n  id      INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,\n  post_id INT UNSIGNED NOT NULL,\n  body    TEXT NOT NULL,\n  CONSTRAINT fk_comments_post FOREIGN KEY (post_id)\n    REFERENCES posts (id) ON DELETE CASCADE ON UPDATE CASCADE\n);\n\nINSERT INTO posts (title) VALUES ('Hello');\nINSERT INTO comments (post_id, body) VALUES (1, 'First!'), (1, 'Nice');\n\nDELETE FROM posts WHERE id = 1;\nSELECT COUNT(*) AS comments_left FROM comments;",
+      "output": "+---------------+\n| comments_left |\n+---------------+\n|             0 |\n+---------------+",
+      "notes": [
+        "Actions: `RESTRICT`/`NO ACTION` (default, block the change), `CASCADE`, `SET NULL` (column must be nullable).",
+        "The child column must have the same type and signedness as the parent column. MySQL creates an index on it if none exists."
+      ],
+      "tags": [
+        "foreign key",
+        "references",
+        "cascade",
+        "constraint",
+        "relationships"
+      ]
+    },
+    {
+      "id": "alter-table",
+      "category": "ddl",
+      "title": "ALTER TABLE: add, change, rename, drop",
+      "summary": "The everyday schema changes in one place.",
+      "code": "ALTER TABLE customers\n  ADD COLUMN phone VARCHAR(20) NULL AFTER email,\n  ADD INDEX idx_customers_city (city);\n\nALTER TABLE customers MODIFY COLUMN phone VARCHAR(30) NULL;     -- change type, keep name\nALTER TABLE customers RENAME COLUMN phone TO mobile;            -- 8.0+\nALTER TABLE customers CHANGE COLUMN mobile cell VARCHAR(30) NULL; -- rename + type\nALTER TABLE customers DROP COLUMN cell, DROP INDEX idx_customers_city;\nRENAME TABLE customers TO clients, clients TO customers;\n\nSELECT COUNT(*) FROM customers;",
+      "output": "+----------+\n| COUNT(*) |\n+----------+\n|        5 |\n+----------+",
+      "notes": [
+        "`MODIFY` and `CHANGE` replace the whole column definition: repeat `NOT NULL`, `DEFAULT` and comments or you lose them.",
+        "Many changes run online (`ALGORITHM=INPLACE` or `INSTANT`). Adding a column with `ALGORITHM=INSTANT` is near instant since 8.0.12 (at any position since 8.0.29)."
+      ],
+      "tags": [
+        "alter table",
+        "add column",
+        "rename column",
+        "drop column",
+        "modify",
+        "change"
+      ]
+    },
+    {
+      "id": "show-create-table",
+      "category": "ddl",
+      "title": "Inspect a table: SHOW CREATE TABLE, DESCRIBE",
+      "summary": "See the exact definition MySQL uses, including indexes, constraints and defaults.",
+      "code": "SHOW CREATE TABLE order_items\\G",
+      "output": "*************************** 1. row ***************************\n       Table: order_items\nCreate Table: CREATE TABLE `order_items` (\n  `order_id` int unsigned NOT NULL,\n  `product_id` int unsigned NOT NULL,\n  `qty` int unsigned NOT NULL,\n  `unit_price` decimal(10,2) NOT NULL,\n  PRIMARY KEY (`order_id`,`product_id`),\n  KEY `fk_items_product` (`product_id`),\n  CONSTRAINT `fk_items_order` FOREIGN KEY (`order_id`) REFERENCES `orders` (`id`) ON DELETE CASCADE,\n  CONSTRAINT `fk_items_product` FOREIGN KEY (`product_id`) REFERENCES `products` (`id`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci",
+      "notes": [
+        "`\\G` prints rows vertically, handy for long values. `DESCRIBE t` (or `SHOW COLUMNS FROM t`) gives a quick column overview."
+      ],
+      "tags": [
+        "show create table",
+        "describe",
+        "schema",
+        "definition"
+      ]
+    },
+    {
+      "id": "generated-columns",
+      "category": "ddl",
+      "title": "Generated columns",
+      "summary": "A column computed from other columns, either VIRTUAL (computed on read) or STORED (saved on write).",
+      "code": "ALTER TABLE order_items\n  ADD COLUMN line_total DECIMAL(12,2)\n    GENERATED ALWAYS AS (qty * unit_price) STORED;\n\nSELECT order_id, product_id, qty, unit_price, line_total\nFROM order_items\nWHERE order_id = 1;",
+      "output": "+----------+------------+-----+------------+------------+\n| order_id | product_id | qty | unit_price | line_total |\n+----------+------------+-----+------------+------------+\n|        1 |          1 |   1 |    8500.00 |    8500.00 |\n|        1 |          2 |   1 |    2500.00 |    2500.00 |\n+----------+------------+-----+------------+------------+",
+      "notes": [
+        "Both kinds can be indexed (on InnoDB). Use them to index an expression or a JSON field.",
+        "You cannot write to a generated column directly."
+      ],
+      "tags": [
+        "generated column",
+        "computed",
+        "virtual",
+        "stored"
+      ]
+    },
+    {
+      "id": "truncate-drop",
+      "category": "ddl",
+      "title": "TRUNCATE vs DELETE vs DROP",
+      "summary": "`DELETE` removes rows one by one, `TRUNCATE` empties the table fast, `DROP` removes the table itself.",
+      "code": "CREATE TABLE logs (id INT AUTO_INCREMENT PRIMARY KEY, msg VARCHAR(50));\nINSERT INTO logs (msg) VALUES ('a'), ('b');\n\nTRUNCATE TABLE logs;               -- resets AUTO_INCREMENT\nINSERT INTO logs (msg) VALUES ('c');\nSELECT * FROM logs;\n\nDROP TABLE IF EXISTS logs;",
+      "output": "+----+------+\n| id | msg  |\n+----+------+\n|  1 | c    |\n+----+------+",
+      "notes": [
+        "`TRUNCATE` is DDL: it cannot be rolled back and causes an implicit commit. It fails on a table referenced by a foreign key.",
+        "`DELETE` without `WHERE` keeps the AUTO_INCREMENT counter and fires triggers."
+      ],
+      "tags": [
+        "truncate",
+        "delete",
+        "drop table",
+        "auto_increment"
+      ]
+    },
+    {
+      "id": "create-table-like-as",
+      "category": "ddl",
+      "title": "Copy a table: CREATE TABLE ... LIKE and ... AS SELECT",
+      "summary": "`LIKE` copies the structure with indexes; `AS SELECT` copies data but not indexes or keys.",
+      "code": "CREATE TABLE customers_backup LIKE customers;\nINSERT INTO customers_backup SELECT * FROM customers;\n\nCREATE TABLE lahore_customers AS\n  SELECT id, name FROM customers WHERE city = 'Lahore';\n\nSELECT * FROM lahore_customers ORDER BY id;",
+      "output": "+----+-------------+\n| id | name        |\n+----+-------------+\n|  1 | Ayesha Khan |\n|  3 | Sara Malik  |\n+----+-------------+",
+      "tags": [
+        "copy table",
+        "backup table",
+        "create table like",
+        "create table as select"
+      ]
+    },
+    {
+      "id": "views",
+      "category": "ddl",
+      "title": "Views",
+      "summary": "Save a query under a name and select from it like a table.",
+      "code": "CREATE OR REPLACE VIEW paid_orders AS\n  SELECT o.id, c.name AS customer, o.total\n  FROM orders o\n  JOIN customers c ON c.id = o.customer_id\n  WHERE o.status = 'paid';\n\nSELECT * FROM paid_orders ORDER BY id;",
+      "output": "+----+-------------+----------+\n| id | customer    | total    |\n+----+-------------+----------+\n|  1 | Ayesha Khan | 11000.00 |\n|  3 | Bilal Ahmed |  3400.00 |\n|  6 | Usman Tariq | 59200.00 |\n+----+-------------+----------+",
+      "notes": [
+        "A view stores the query, not the data. Every select re-runs it, so indexes on the base tables still matter."
+      ],
+      "tags": [
+        "view",
+        "create view",
+        "virtual table"
+      ]
+    },
+    {
+      "id": "stored-procedure",
+      "category": "ddl",
+      "title": "Stored procedure",
+      "summary": "Server-side routine with parameters. Change the client delimiter so the body can contain semicolons.",
+      "code": "DELIMITER //\nCREATE PROCEDURE customer_orders(IN p_customer_id INT, OUT p_count INT)\nBEGIN\n  SELECT COUNT(*) INTO p_count FROM orders WHERE customer_id = p_customer_id;\nEND //\nDELIMITER ;\n\nCALL customer_orders(1, @n);\nSELECT @n AS orders_for_customer_1;",
+      "output": "+-----------------------+\n| orders_for_customer_1 |\n+-----------------------+\n|                     2 |\n+-----------------------+",
+      "notes": [
+        "`DELIMITER` is a mysql client command, not SQL. GUI tools and drivers usually do not need it."
+      ],
+      "tags": [
+        "stored procedure",
+        "delimiter",
+        "call",
+        "routine"
+      ]
+    },
+    {
+      "id": "triggers",
+      "category": "ddl",
+      "title": "Triggers",
+      "summary": "Run SQL automatically before or after INSERT, UPDATE or DELETE on a table.",
+      "code": "CREATE TABLE stock_log (\n  product_id INT UNSIGNED,\n  old_stock  INT,\n  new_stock  INT\n);\n\nCREATE TRIGGER trg_products_stock\nAFTER UPDATE ON products\nFOR EACH ROW\n  INSERT INTO stock_log VALUES (OLD.id, OLD.stock, NEW.stock);\n\nUPDATE products SET stock = stock - 2 WHERE id = 1;\nSELECT * FROM stock_log;",
+      "output": "+------------+-----------+-----------+\n| product_id | old_stock | new_stock |\n+------------+-----------+-----------+\n|          1 |        12 |        10 |\n+------------+-----------+-----------+",
+      "notes": [
+        "`OLD` and `NEW` refer to the row before and after the change. Multi-statement bodies need `BEGIN ... END` and a `DELIMITER` change."
+      ],
+      "tags": [
+        "trigger",
+        "audit",
+        "after update",
+        "old new"
+      ]
+    },
+    {
+      "id": "numeric-types",
+      "category": "types",
+      "title": "Integers and DECIMAL",
+      "summary": "Use integer types for counts and ids, `DECIMAL` for money. `FLOAT`/`DOUBLE` are approximate.",
+      "code": "CREATE TABLE prices (\n  a FLOAT,\n  b DOUBLE,\n  c DECIMAL(10,2)\n);\nINSERT INTO prices VALUES (0.1, 0.1, 0.1);\n\nSELECT a + 0.2 = 0.3 AS float_ok,\n       b + 0.2 = 0.3 AS double_ok,\n       c + 0.2 = 0.3 AS decimal_ok\nFROM prices;",
+      "output": "+----------+-----------+------------+\n| float_ok | double_ok | decimal_ok |\n+----------+-----------+------------+\n|        0 |         0 |          1 |\n+----------+-----------+------------+",
+      "notes": [
+        "Ranges: `TINYINT` 1 byte (-128..127 or 0..255 unsigned), `SMALLINT` 2, `MEDIUMINT` 3, `INT` 4 (about ±2.1 billion), `BIGINT` 8.",
+        "`DECIMAL(10,2)` stores exactly 10 digits, 2 after the point: up to 99,999,999.99.",
+        "Display widths like `INT(11)` are deprecated and do nothing (except `TINYINT(1)` as a boolean hint)."
+      ],
+      "tags": [
+        "int",
+        "bigint",
+        "decimal",
+        "float",
+        "double",
+        "money",
+        "precision"
+      ]
+    },
+    {
+      "id": "string-types",
+      "category": "types",
+      "title": "CHAR, VARCHAR and TEXT",
+      "summary": "`VARCHAR(n)` for most strings, `CHAR(n)` for fixed-length codes, `TEXT` types for long content.",
+      "code": "CREATE TABLE strings_demo (\n  code CHAR(3),\n  name VARCHAR(50),\n  bio  TEXT\n);\nINSERT INTO strings_demo VALUES ('PK ', 'Ayesha ', REPEAT('x', 1000));\n\nSELECT CONCAT('[', code, ']') AS code,\n       CONCAT('[', name, ']') AS name,\n       LENGTH(bio) AS bio_bytes\nFROM strings_demo;",
+      "output": "+------+-----------+-----------+\n| code | name      | bio_bytes |\n+------+-----------+-----------+\n| [PK] | [Ayesha ] |      1000 |\n+------+-----------+-----------+",
+      "notes": [
+        "`CHAR` strips trailing spaces on read; `VARCHAR` keeps them.",
+        "`n` counts characters, not bytes. With utf8mb4 one character can take up to 4 bytes, which matters for index length limits (3072 bytes).",
+        "TEXT sizes: `TINYTEXT` 255 B, `TEXT` 64 KB, `MEDIUMTEXT` 16 MB, `LONGTEXT` 4 GB. TEXT columns cannot have a default value except as an expression (8.0.13+)."
+      ],
+      "tags": [
+        "varchar",
+        "char",
+        "text",
+        "strings",
+        "length"
+      ]
+    },
+    {
+      "id": "datetime-vs-timestamp",
+      "category": "types",
+      "title": "DATETIME vs TIMESTAMP",
+      "summary": "`TIMESTAMP` is stored in UTC and converted to the session time zone; `DATETIME` is stored as written.",
+      "code": "CREATE TABLE times (dt DATETIME, ts TIMESTAMP);\n\nSET time_zone = '+00:00';\nINSERT INTO times VALUES ('2026-12-16 10:00:00', '2026-12-16 10:00:00');\n\nSET time_zone = '+05:00';\nSELECT dt, ts FROM times;",
+      "output": "+---------------------+---------------------+\n| dt                  | ts                  |\n+---------------------+---------------------+\n| 2026-12-16 10:00:00 | 2026-12-16 15:00:00 |\n+---------------------+---------------------+",
+      "notes": [
+        "`TIMESTAMP` only covers 1970-01-01 to 2038-01-19 UTC. Prefer `DATETIME` for dates far in the past or future.",
+        "Add fractional seconds with `DATETIME(3)` or `TIMESTAMP(6)`."
+      ],
+      "tags": [
+        "datetime",
+        "timestamp",
+        "time zone",
+        "utc",
+        "2038"
+      ]
+    },
+    {
+      "id": "date-types",
+      "category": "types",
+      "title": "DATE, TIME, YEAR",
+      "summary": "Store only what you need: a calendar date, a time of day (or duration), or a year.",
+      "code": "SELECT CAST('2026-12-16 18:30:00' AS DATE) AS d,\n       CAST('2026-12-16 18:30:00' AS TIME) AS t,\n       CAST('838:59:59' AS TIME)           AS max_time,\n       YEAR('2026-12-16')                  AS y;",
+      "output": "+------------+----------+-----------+------+\n| d          | t        | max_time  | y    |\n+------------+----------+-----------+------+\n| 2026-12-16 | 18:30:00 | 838:59:59 | 2026 |\n+------------+----------+-----------+------+",
+      "notes": [
+        "`TIME` can hold durations up to 838:59:59, not just a clock time."
+      ],
+      "tags": [
+        "date",
+        "time",
+        "year",
+        "cast"
+      ]
+    },
+    {
+      "id": "boolean-type",
+      "category": "types",
+      "title": "BOOLEAN is TINYINT(1)",
+      "summary": "`BOOLEAN` and `BOOL` are aliases for `TINYINT(1)`. `TRUE` is 1 and `FALSE` is 0.",
+      "code": "CREATE TABLE flags (active BOOLEAN);\nINSERT INTO flags VALUES (TRUE), (FALSE), (5);\n\nSELECT active, active IS TRUE AS is_true, active = TRUE AS equals_true FROM flags;",
+      "output": "+--------+---------+-------------+\n| active | is_true | equals_true |\n+--------+---------+-------------+\n|      1 |       1 |           1 |\n|      0 |       0 |           0 |\n|      5 |       1 |           0 |\n+--------+---------+-------------+",
+      "notes": [
+        "Any non-zero value is truthy, but `= TRUE` only matches 1. Use `IS TRUE` or plain `WHERE active`."
+      ],
+      "tags": [
+        "boolean",
+        "bool",
+        "tinyint",
+        "true false"
+      ]
+    },
+    {
+      "id": "enum-type",
+      "category": "types",
+      "title": "ENUM",
+      "summary": "A string column limited to a fixed list. Compact, but changing the list needs an ALTER TABLE.",
+      "code": "SELECT status, COUNT(*) AS n\nFROM orders\nGROUP BY status\nORDER BY status;",
+      "output": "+-----------+---+\n| status    | n |\n+-----------+---+\n| pending   | 1 |\n| paid      | 3 |\n| shipped   | 2 |\n| cancelled | 1 |\n+-----------+---+",
+      "notes": [
+        "ENUM values sort by their position in the definition (`pending`, `paid`, `shipped`, `cancelled`), not alphabetically.",
+        "In strict mode inserting a value outside the list is an error. A lookup table with a foreign key is more flexible."
+      ],
+      "tags": [
+        "enum",
+        "status",
+        "set"
+      ]
+    },
+    {
+      "id": "uuid-binary",
+      "category": "types",
+      "title": "UUIDs stored as BINARY(16)",
+      "summary": "Store UUIDs compactly and index-friendly with `UUID_TO_BIN()` and `BIN_TO_UUID()`.",
+      "code": "CREATE TABLE sessions (\n  id BINARY(16) PRIMARY KEY,\n  user_id INT\n);\n\nINSERT INTO sessions VALUES (UUID_TO_BIN('6ccd780c-baba-1026-9564-5b8c656024db', 1), 1);\n\nSELECT BIN_TO_UUID(id, 1) AS id, LENGTH(id) AS bytes FROM sessions;",
+      "output": "+--------------------------------------+-------+\n| id                                   | bytes |\n+--------------------------------------+-------+\n| 6ccd780c-baba-1026-9564-5b8c656024db |    16 |\n+--------------------------------------+-------+",
+      "notes": [
+        "The second argument `1` swaps the time parts of a version 1 UUID so new values are roughly sequential, which keeps the clustered index compact.",
+        "`BINARY(16)` takes 16 bytes versus 36 characters for `CHAR(36)`."
+      ],
+      "tags": [
+        "uuid",
+        "binary",
+        "primary key",
+        "uuid_to_bin"
+      ]
+    },
+    {
+      "id": "insert-rows",
+      "category": "dml",
+      "title": "INSERT one or many rows",
+      "summary": "List the columns, then one or more value tuples. Multi-row inserts are much faster than many single inserts.",
+      "code": "INSERT INTO customers (name, email, city)\nVALUES ('Omar Farooq', 'omar@example.com', 'Multan'),\n       ('Iqra Javed',  'iqra@example.com', 'Lahore');\n\nSELECT LAST_INSERT_ID() AS first_new_id, ROW_COUNT() AS inserted;",
+      "output": "+--------------+----------+\n| first_new_id | inserted |\n+--------------+----------+\n|            6 |        2 |\n+--------------+----------+",
+      "notes": [
+        "For a multi-row insert `LAST_INSERT_ID()` returns the id of the first row inserted, not the last.",
+        "MySQL has no `RETURNING` clause. Read `LAST_INSERT_ID()` (or `PDO::lastInsertId()`) right after the insert, on the same connection."
+      ],
+      "tags": [
+        "insert",
+        "last_insert_id",
+        "bulk insert",
+        "values"
+      ]
+    },
+    {
+      "id": "insert-select",
+      "category": "dml",
+      "title": "INSERT ... SELECT",
+      "summary": "Insert the result of a query, for archiving or copying rows between tables.",
+      "code": "CREATE TABLE order_archive LIKE orders;\n\nINSERT INTO order_archive\nSELECT * FROM orders WHERE status = 'cancelled';\n\nSELECT id, status, total FROM order_archive;",
+      "output": "+----+-----------+---------+\n| id | status    | total   |\n+----+-----------+---------+\n|  5 | cancelled | 2500.00 |\n+----+-----------+---------+",
+      "tags": [
+        "insert select",
+        "archive",
+        "copy rows"
+      ]
+    },
+    {
+      "id": "upsert",
+      "category": "dml",
+      "title": "Upsert: INSERT ... ON DUPLICATE KEY UPDATE",
+      "since": "8.0.19",
+      "summary": "Insert a row, or update it when it would violate a primary or unique key. Refer to the new values through a row alias.",
+      "code": "INSERT INTO products (sku, name, category, price, stock)\nVALUES ('MS-02', 'Wireless Mouse', 'peripherals', 2700.00, 10) AS new\nON DUPLICATE KEY UPDATE\n  price = new.price,\n  stock = products.stock + new.stock;\n\nSELECT sku, price, stock FROM products WHERE sku = 'MS-02';",
+      "output": "+-------+---------+-------+\n| sku   | price   | stock |\n+-------+---------+-------+\n| MS-02 | 2700.00 |    50 |\n+-------+---------+-------+",
+      "notes": [
+        "The `AS new` row alias arrived in 8.0.19. The older `VALUES(col)` function still works but is deprecated since 8.0.20.",
+        "Qualify the existing value with the table name (`products.stock`): a bare `stock` is ambiguous once the alias exists.",
+        "Affected rows: 1 for an insert, 2 for an update, 0 when the row already had those values."
+      ],
+      "tags": [
+        "upsert",
+        "on duplicate key update",
+        "insert or update",
+        "merge"
+      ]
+    },
+    {
+      "id": "insert-ignore-replace",
+      "category": "dml",
+      "title": "INSERT IGNORE and REPLACE",
+      "summary": "`INSERT IGNORE` skips rows that would cause duplicate-key errors; `REPLACE` deletes the old row and inserts the new one.",
+      "code": "INSERT IGNORE INTO customers (id, name, email) VALUES (1, 'Duplicate', 'dup@example.com');\n\nREPLACE INTO customers (id, name, email, city, created_at)\nVALUES (5, 'Hina Raza', 'hina@example.com', 'Quetta', '2026-05-18 08:00:00');\n\nSELECT id, name, city FROM customers WHERE id IN (1, 5);",
+      "output": "Warning (Code 1062): Duplicate entry '1' for key 'customers.PRIMARY'\n+----+-------------+--------+\n| id | name        | city   |\n+----+-------------+--------+\n|  1 | Ayesha Khan | Lahore |\n|  5 | Hina Raza   | Quetta |\n+----+-------------+--------+",
+      "notes": [
+        "`INSERT IGNORE` also downgrades other errors (bad values, too long strings) to warnings. Prefer an upsert when you can.",
+        "`REPLACE` is a delete plus an insert: it fires delete triggers, can cascade foreign keys and gives the row a new AUTO_INCREMENT id if you do not pass one."
+      ],
+      "tags": [
+        "insert ignore",
+        "replace",
+        "duplicate"
+      ]
+    },
+    {
+      "id": "update-basic",
+      "category": "dml",
+      "title": "UPDATE with expressions",
+      "summary": "Change rows matching a condition. Columns can reference their current value.",
+      "code": "UPDATE products\nSET price = ROUND(price * 1.10, -1),\n    stock = stock + 5\nWHERE category = 'accessories';\n\nSELECT sku, price, stock FROM products WHERE category = 'accessories' ORDER BY sku;",
+      "output": "+-------+---------+-------+\n| sku   | price   | stock |\n+-------+---------+-------+\n| CB-03 |  990.00 |    80 |\n| HD-01 | 4620.00 |     5 |\n+-------+---------+-------+",
+      "notes": [
+        "Run the `WHERE` as a `SELECT` first. In the mysql client, `--safe-updates` refuses UPDATE and DELETE without a key in the `WHERE` clause."
+      ],
+      "tags": [
+        "update",
+        "set"
+      ]
+    },
+    {
+      "id": "update-join",
+      "category": "dml",
+      "title": "UPDATE with a JOIN",
+      "summary": "Update rows in one table using values from another.",
+      "code": "UPDATE orders o\nJOIN customers c ON c.id = o.customer_id\nSET o.status = 'shipped'\nWHERE c.city = 'Karachi' AND o.status = 'paid';\n\nSELECT o.id, c.city, o.status\nFROM orders o JOIN customers c ON c.id = o.customer_id\nWHERE c.city = 'Karachi'\nORDER BY o.id;",
+      "output": "+----+---------+---------+\n| id | city    | status  |\n+----+---------+---------+\n|  3 | Karachi | shipped |\n|  7 | Karachi | shipped |\n+----+---------+---------+",
+      "tags": [
+        "update join",
+        "multi-table update"
+      ]
+    },
+    {
+      "id": "delete-join",
+      "category": "dml",
+      "title": "DELETE with a JOIN",
+      "summary": "Delete rows based on a related table. Name the table(s) to delete from before `FROM`.",
+      "code": "DELETE oi\nFROM order_items oi\nJOIN orders o ON o.id = oi.order_id\nWHERE o.status = 'cancelled';\n\nSELECT COUNT(*) AS items_left FROM order_items;",
+      "output": "+------------+\n| items_left |\n+------------+\n|          9 |\n+------------+",
+      "tags": [
+        "delete join",
+        "multi-table delete"
+      ]
+    },
+    {
+      "id": "update-order-limit",
+      "category": "dml",
+      "title": "UPDATE or DELETE with ORDER BY and LIMIT",
+      "summary": "Touch only the first N rows in a given order, e.g. to delete old rows in batches.",
+      "code": "DELETE FROM orders\nWHERE status = 'cancelled'\nORDER BY created_at\nLIMIT 1000;\n\nSELECT ROW_COUNT() AS deleted;",
+      "output": "+---------+\n| deleted |\n+---------+\n|       1 |\n+---------+",
+      "notes": [
+        "Batching big deletes (repeat until 0 rows) keeps transactions short, limits lock time and replica lag.",
+        "Single-table statements only: multi-table UPDATE and DELETE do not accept ORDER BY or LIMIT."
+      ],
+      "tags": [
+        "delete limit",
+        "batch delete",
+        "purge",
+        "order by"
+      ]
+    },
+    {
+      "id": "values-row",
+      "category": "dml",
+      "title": "VALUES and TABLE statements",
+      "since": "8.0.19",
+      "summary": "`VALUES ROW(...)` builds rows without a table; `TABLE t` is shorthand for `SELECT * FROM t`.",
+      "code": "VALUES ROW(1, 'one'), ROW(2, 'two');\n\nTABLE customers ORDER BY id LIMIT 2;",
+      "output": "+----------+----------+\n| column_0 | column_1 |\n+----------+----------+\n|        1 | one      |\n|        2 | two      |\n+----------+----------+\n+----+-------------+--------------------+---------+---------------------+\n| id | name        | email              | city    | created_at          |\n+----+-------------+--------------------+---------+---------------------+\n|  1 | Ayesha Khan | ayesha@example.com | Lahore  | 2026-01-05 10:00:00 |\n|  2 | Bilal Ahmed | bilal@example.com  | Karachi | 2026-02-11 12:30:00 |\n+----+-------------+--------------------+---------+---------------------+",
+      "tags": [
+        "values",
+        "table statement",
+        "row constructor"
+      ]
+    }
+  ]
+}
