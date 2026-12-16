@@ -52,7 +52,6 @@ DROP DATABASE blog;
 Result:
 
 ```text
-Note (Code 1007): Can't create database 'blog'; database exists
 +------------+
 | DATABASE() |
 +------------+

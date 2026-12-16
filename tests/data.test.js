@@ -112,3 +112,16 @@ test('search fields return text for every entry', () => {
     }
   }
 });
+
+test('a "database exists" note only appears when the example really creates that database twice', () => {
+  // Each entry runs on a fresh server, so CREATE DATABASE IF NOT EXISTS only
+  // warns when the same example (or its setup) already created the database.
+  for (const e of data.entries) {
+    if (typeof e.output !== 'string') continue;
+    for (const [, name] of e.output.matchAll(/Note \(Code 1007\): Can't create database '([^']+)'/g)) {
+      const sql = `${e.setup ?? ''}\n${e.code}`;
+      const creates = sql.match(new RegExp(`CREATE DATABASE (IF NOT EXISTS )?\`?${name}\\b`, 'gi')) ?? [];
+      assert.ok(creates.length >= 2, `${e.id}: stale "database exists" note for ${name}`);
+    }
+  }
+});

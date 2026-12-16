@@ -1,11 +1,11 @@
 {
   "name": "mysql-cheatsheet",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Searchable MySQL 8 cheat sheet: DDL, DML, joins, window functions, CTEs, JSON, indexes and EXPLAIN, transactions, users, backups and gotchas, with verified results.",
   "type": "module",
   "private": true,
   "author": "Muhammad Asim Saleem (https://www.asimsaleem.dev)",
-  "license": "MIT",
+  "license": "(MIT AND CC-BY-4.0)",
   "homepage": "https://asimcreative.github.io/mysql-cheatsheet/",
   "repository": {
     "type": "git",
