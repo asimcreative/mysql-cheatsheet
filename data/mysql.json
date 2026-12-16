@@ -86,7 +86,7 @@
       "title": "Create and select a database",
       "summary": "Create a database with an explicit character set and collation, then make it the default.",
       "code": "CREATE DATABASE IF NOT EXISTS blog\n  CHARACTER SET utf8mb4\n  COLLATE utf8mb4_0900_ai_ci;\n\nUSE blog;\nSELECT DATABASE();\n\nDROP DATABASE blog;",
-      "output": "Note (Code 1007): Can't create database 'blog'; database exists\n+------------+\n| DATABASE() |\n+------------+\n| blog       |\n+------------+",
+      "output": "+------------+\n| DATABASE() |\n+------------+\n| blog       |\n+------------+",
       "notes": [
         "`utf8mb4` is real UTF-8 (emoji included) and the default in MySQL 8.0. Never use `utf8`/`utf8mb3` for new work.",
         "`utf8mb4_0900_ai_ci` is accent- and case-insensitive. Use `utf8mb4_0900_as_cs` or `utf8mb4_bin` for exact matching."
