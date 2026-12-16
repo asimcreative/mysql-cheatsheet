@@ -62,6 +62,21 @@
       "id": "users",
       "name": "Users and privileges",
       "description": "Accounts, GRANT and REVOKE, roles and password policies."
+    },
+    {
+      "id": "backup",
+      "name": "Backup and restore",
+      "description": "mysqldump and mysql client commands for backups, restores and copies."
+    },
+    {
+      "id": "admin",
+      "name": "Server admin",
+      "description": "Inspecting the server: variables, processes, table sizes and the slow query log."
+    },
+    {
+      "id": "gotchas",
+      "name": "Common gotchas",
+      "description": "Surprises that bite in production, each with the real error or result."
     }
   ],
   "entries": [
@@ -1937,6 +1952,620 @@
         "user()",
         "show grants",
         "access denied"
+      ]
+    },
+    {
+      "id": "mysqldump-database",
+      "category": "backup",
+      "title": "Back up one database with mysqldump",
+      "summary": "A consistent, non-blocking dump of an InnoDB database, including stored routines and events.",
+      "lang": "bash",
+      "code": "mysqldump -u root -p \\\n  --single-transaction \\\n  --routines --triggers --events \\\n  shop > shop.sql",
+      "notes": [
+        "`--single-transaction` takes a consistent snapshot without locking InnoDB tables. It does not protect MyISAM tables.",
+        "Triggers are dumped by default; routines and events are not, so pass `--routines --events`.",
+        "For very large databases look at MySQL Shell dump utilities (`util.dumpInstance()`) or Percona XtraBackup. `mysqlpump` was deprecated in 8.0.34 and removed in 8.4."
+      ],
+      "tags": [
+        "mysqldump",
+        "backup",
+        "single-transaction",
+        "routines",
+        "export"
+      ]
+    },
+    {
+      "id": "mysqldump-several",
+      "category": "backup",
+      "title": "Dump several or all databases",
+      "summary": "`--databases` adds CREATE DATABASE and USE statements, so the file restores into the same names.",
+      "lang": "bash",
+      "code": "# Two databases\nmysqldump -u root -p --single-transaction --databases shop blog > shop-blog.sql\n\n# Everything, including users and grants (the mysql system schema)\nmysqldump -u root -p --single-transaction --all-databases --routines --events > all.sql",
+      "notes": [
+        "Without `--databases`, a single-database dump has no `CREATE DATABASE`, so you choose the target name when restoring."
+      ],
+      "tags": [
+        "mysqldump",
+        "all-databases",
+        "databases",
+        "full backup"
+      ]
+    },
+    {
+      "id": "mysqldump-schema-data",
+      "category": "backup",
+      "title": "Schema only, data only, some tables, some rows",
+      "summary": "Dump just the structure, just the rows, chosen tables or a filtered subset.",
+      "lang": "bash",
+      "code": "mysqldump -u root -p --no-data shop > shop-schema.sql\nmysqldump -u root -p --no-create-info shop > shop-data.sql\nmysqldump -u root -p shop customers orders > shop-two-tables.sql\nmysqldump -u root -p shop orders --where=\"created_at >= '2026-07-01'\" > recent-orders.sql\nmysqldump -u root -p shop --ignore-table=shop.sessions > shop-no-sessions.sql",
+      "tags": [
+        "mysqldump",
+        "no-data",
+        "schema only",
+        "no-create-info",
+        "where",
+        "ignore-table"
+      ]
+    },
+    {
+      "id": "mysqldump-gzip",
+      "category": "backup",
+      "title": "Compressed, dated backups",
+      "summary": "Pipe the dump through gzip and put the date in the file name.",
+      "lang": "bash",
+      "code": "mysqldump -u root -p --single-transaction --routines --events shop \\\n  | gzip > \"shop-$(date +%F).sql.gz\"",
+      "notes": [
+        "SQL dumps compress very well, often 5 to 10 times smaller.",
+        "Test restores regularly: a backup you have never restored is a hope, not a backup."
+      ],
+      "tags": [
+        "gzip",
+        "compress",
+        "backup",
+        "cron",
+        "date"
+      ]
+    },
+    {
+      "id": "restore-dump",
+      "category": "backup",
+      "title": "Restore a dump",
+      "summary": "Feed the SQL file to the mysql client. Create the database first when the dump was made without `--databases`.",
+      "lang": "bash",
+      "code": "mysql -u root -p -e \"CREATE DATABASE IF NOT EXISTS shop\"\nmysql -u root -p shop < shop.sql\n\n# From a gzip file\ngunzip < shop-2026-12-16.sql.gz | mysql -u root -p shop",
+      "notes": [
+        "Inside the mysql client you can also run `USE shop;` and then `SOURCE /path/to/shop.sql;`."
+      ],
+      "tags": [
+        "restore",
+        "import",
+        "mysql",
+        "gunzip",
+        "source"
+      ]
+    },
+    {
+      "id": "copy-database",
+      "category": "backup",
+      "title": "Copy a database in one pipe",
+      "summary": "Stream a dump straight into another database or server without a file in between.",
+      "lang": "bash",
+      "code": "mysql -u root -p -e \"CREATE DATABASE shop_staging\"\nmysqldump -u root -p --single-transaction --routines --triggers shop \\\n  | mysql -u root -p shop_staging",
+      "notes": [
+        "Each command prompts for its own password. Use an option file or a login path (below) so the prompts do not collide."
+      ],
+      "tags": [
+        "copy database",
+        "clone",
+        "staging",
+        "pipe"
+      ]
+    },
+    {
+      "id": "powershell-dump",
+      "category": "backup",
+      "title": "mysqldump on Windows PowerShell",
+      "summary": "Use `--result-file` (`-r`) instead of `>`: Windows PowerShell 5.1 redirects as UTF-16, which mysql cannot restore.",
+      "lang": "bash",
+      "code": "mysqldump -u root -p --single-transaction shop --result-file=shop.sql\n\n# Restore without PowerShell's < (not supported) or Get-Content re-encoding\nmysql -u root -p shop -e \"source shop.sql\"",
+      "notes": [
+        "PowerShell 7 writes UTF-8 by default, but `--result-file` is still the safe choice in scripts that might run anywhere."
+      ],
+      "tags": [
+        "windows",
+        "powershell",
+        "result-file",
+        "utf-16",
+        "encoding",
+        "laragon"
+      ]
+    },
+    {
+      "id": "dump-errors",
+      "category": "backup",
+      "title": "Fixing common mysqldump errors",
+      "summary": "Flags for the errors people hit most often on shared and managed servers.",
+      "lang": "bash",
+      "code": "# \"Access denied; you need (at least one of) the PROCESS privilege(s)\"\nmysqldump --no-tablespaces -u app -p shop > shop.sql\n\n# GTID warnings when restoring into a server with other data\nmysqldump --set-gtid-purged=OFF -u root -p shop > shop.sql\n\n# mysqldump 8 against an older server: \"Unknown table 'COLUMN_STATISTICS'\"\nmysqldump --column-statistics=0 -u root -p shop > shop.sql",
+      "notes": [
+        "`--column-statistics=0` is only needed when a MySQL 8 client dumps a 5.7 or MariaDB server."
+      ],
+      "tags": [
+        "mysqldump",
+        "error",
+        "no-tablespaces",
+        "gtid",
+        "column-statistics",
+        "process privilege"
+      ]
+    },
+    {
+      "id": "login-path",
+      "category": "backup",
+      "title": "Passwordless scripts with mysql_config_editor",
+      "summary": "Store credentials in an obfuscated login path instead of putting passwords in scripts or cron lines.",
+      "lang": "bash",
+      "code": "mysql_config_editor set --login-path=backup --host=localhost --user=backup --password\nmysql_config_editor print --all\n\nmysqldump --login-path=backup --single-transaction shop | gzip > shop.sql.gz",
+      "notes": [
+        "The file (`~/.mylogin.cnf`) is obfuscated, not encrypted: protect it with file permissions.",
+        "Never pass `-pSecret` on the command line in production: it shows up in the process list and shell history."
+      ],
+      "tags": [
+        "mysql_config_editor",
+        "login-path",
+        "cron",
+        "credentials",
+        "password"
+      ]
+    },
+    {
+      "id": "export-csv",
+      "category": "backup",
+      "title": "Export a query to CSV or TSV",
+      "summary": "Use the client in batch mode for a quick TSV, or SELECT ... INTO OUTFILE on the server.",
+      "lang": "bash",
+      "code": "# Tab-separated with a header row, written by the client\nmysql -u root -p shop --batch -e \"SELECT id, name, city FROM customers\" > customers.tsv\n\n# Server-side file; the path must be inside secure_file_priv\nmysql -u root -p shop -e \"SELECT id, name INTO OUTFILE '/var/lib/mysql-files/customers.csv'\n  FIELDS TERMINATED BY ',' ENCLOSED BY '\\\"' LINES TERMINATED BY '\\n' FROM customers\"",
+      "notes": [
+        "`SELECT @@secure_file_priv;` shows where the server may write files. An empty value means anywhere, NULL means disabled."
+      ],
+      "tags": [
+        "csv",
+        "export",
+        "into outfile",
+        "tsv",
+        "secure_file_priv"
+      ]
+    },
+    {
+      "id": "show-variables",
+      "category": "admin",
+      "title": "Read server settings",
+      "summary": "Check a setting with `SHOW VARIABLES LIKE` or `SELECT @@name`.",
+      "code": "SHOW VARIABLES LIKE 'character_set_server';\nSELECT @@collation_server, @@sql_mode\\G",
+      "output": "+----------------------+---------+\n| Variable_name        | Value   |\n+----------------------+---------+\n| character_set_server | utf8mb4 |\n+----------------------+---------+\n*************************** 1. row ***************************\n@@collation_server: utf8mb4_0900_ai_ci\n        @@sql_mode: ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION",
+      "notes": [
+        "`@@global.x` is the server-wide value, `@@session.x` (or `@@x`) the value for your connection."
+      ],
+      "tags": [
+        "show variables",
+        "settings",
+        "config",
+        "sql_mode",
+        "@@"
+      ]
+    },
+    {
+      "id": "set-persist",
+      "category": "admin",
+      "title": "SET GLOBAL vs SET PERSIST",
+      "since": "8.0",
+      "summary": "`SET GLOBAL` lasts until restart; `SET PERSIST` also writes the value to `mysqld-auto.cnf` so it survives restarts.",
+      "code": "SET PERSIST max_connections = 300;\n\nSELECT variable_name, variable_value\nFROM performance_schema.persisted_variables\nWHERE variable_name = 'max_connections';",
+      "output": "+-----------------+----------------+\n| variable_name   | variable_value |\n+-----------------+----------------+\n| max_connections | 300            |\n+-----------------+----------------+",
+      "cleanup": "RESET PERSIST max_connections;\nSET GLOBAL max_connections = 151;",
+      "notes": [
+        "Undo with `RESET PERSIST max_connections;`. `SET PERSIST_ONLY` saves a value for the next start without changing the running server (for read-only variables)."
+      ],
+      "tags": [
+        "set persist",
+        "set global",
+        "configuration",
+        "my.cnf",
+        "max_connections"
+      ]
+    },
+    {
+      "id": "processlist-kill",
+      "category": "admin",
+      "title": "Find and kill running queries",
+      "summary": "List what every connection is doing, then stop a runaway query or connection.",
+      "code": "SELECT id, user, host, db, command, time, state, LEFT(info, 80) AS query\nFROM information_schema.processlist\nWHERE command <> 'Sleep'\nORDER BY time DESC;\n\n-- KILL QUERY 1234;   stop the statement, keep the connection\n-- KILL 1234;         close the connection",
+      "notes": [
+        "`SHOW FULL PROCESSLIST;` shows the same. Since 8.0.22 `performance_schema.processlist` is the non-blocking alternative."
+      ],
+      "tags": [
+        "processlist",
+        "kill",
+        "running queries",
+        "long queries"
+      ]
+    },
+    {
+      "id": "table-sizes",
+      "category": "admin",
+      "title": "Database and table sizes",
+      "summary": "Approximate data and index size per table from information_schema.",
+      "code": "SELECT table_name,\n       table_rows,\n       ROUND(data_length / 1024 / 1024, 2)  AS data_mb,\n       ROUND(index_length / 1024 / 1024, 2) AS index_mb\nFROM information_schema.tables\nWHERE table_schema = DATABASE()\nORDER BY data_length + index_length DESC;\n\nSELECT table_schema,\n       ROUND(SUM(data_length + index_length) / 1024 / 1024, 1) AS size_mb\nFROM information_schema.tables\nGROUP BY table_schema\nORDER BY size_mb DESC;",
+      "notes": [
+        "`table_rows` is an estimate for InnoDB. Use `COUNT(*)` for an exact number.",
+        "Values are cached for `information_schema_stats_expiry` seconds (default 86400). Run `ANALYZE TABLE` for fresh numbers."
+      ],
+      "tags": [
+        "table size",
+        "database size",
+        "information_schema",
+        "disk usage"
+      ]
+    },
+    {
+      "id": "analyze-check-optimize",
+      "category": "admin",
+      "title": "ANALYZE, CHECK and OPTIMIZE TABLE",
+      "summary": "Refresh index statistics, check for corruption, or rebuild a table to reclaim space.",
+      "code": "ANALYZE TABLE orders;\nCHECK TABLE orders;\nOPTIMIZE TABLE orders;",
+      "output": "+--------------------------+---------+----------+----------+\n| Table                    | Op      | Msg_type | Msg_text |\n+--------------------------+---------+----------+----------+\n| cheatsheet_verify.orders | analyze | status   | OK       |\n+--------------------------+---------+----------+----------+\n+--------------------------+-------+----------+----------+\n| Table                    | Op    | Msg_type | Msg_text |\n+--------------------------+-------+----------+----------+\n| cheatsheet_verify.orders | check | status   | OK       |\n+--------------------------+-------+----------+----------+\n+--------------------------+----------+----------+-------------------------------------------------------------------+\n| Table                    | Op       | Msg_type | Msg_text                                                          |\n+--------------------------+----------+----------+-------------------------------------------------------------------+\n| cheatsheet_verify.orders | optimize | note     | Table does not support optimize, doing recreate + analyze instead |\n| cheatsheet_verify.orders | optimize | status   | OK                                                                |\n+--------------------------+----------+----------+-------------------------------------------------------------------+",
+      "notes": [
+        "For InnoDB, `OPTIMIZE TABLE` rebuilds the table (as the note in the result says). Useful after deleting a large share of rows."
+      ],
+      "tags": [
+        "analyze table",
+        "optimize table",
+        "check table",
+        "statistics",
+        "maintenance"
+      ]
+    },
+    {
+      "id": "slow-query-log",
+      "category": "admin",
+      "title": "Slow query log",
+      "summary": "Log statements slower than a threshold, then summarize the log with mysqldumpslow.",
+      "code": "SET GLOBAL slow_query_log = ON;\nSET GLOBAL long_query_time = 1;            -- seconds, decimals allowed\nSET GLOBAL log_queries_not_using_indexes = ON;\n\nSELECT @@global.slow_query_log, @@global.long_query_time, @@global.log_queries_not_using_indexes;",
+      "output": "+-------------------------+--------------------------+----------------------------------------+\n| @@global.slow_query_log | @@global.long_query_time | @@global.log_queries_not_using_indexes |\n+-------------------------+--------------------------+----------------------------------------+\n|                       1 |                 1.000000 |                                      1 |\n+-------------------------+--------------------------+----------------------------------------+",
+      "cleanup": "SET GLOBAL slow_query_log = OFF;\nSET GLOBAL long_query_time = 10;\nSET GLOBAL log_queries_not_using_indexes = OFF;",
+      "notes": [
+        "Find the file with `SELECT @@slow_query_log_file;`. Summarize it with `mysqldumpslow -s t -t 10 /path/to/slow.log` (top 10 by total time).",
+        "`long_query_time` only applies to new connections; reconnect to see the effect in your own session."
+      ],
+      "tags": [
+        "slow query log",
+        "long_query_time",
+        "mysqldumpslow",
+        "performance"
+      ]
+    },
+    {
+      "id": "top-queries",
+      "category": "admin",
+      "title": "Most expensive queries (sys schema)",
+      "summary": "Statements ranked by total latency, from performance_schema via the sys views.",
+      "code": "SELECT query, exec_count, total_latency, rows_examined_avg\nFROM sys.statement_analysis\nORDER BY total_latency DESC\nLIMIT 5;",
+      "notes": [
+        "`sys.statements_with_full_table_scans` and `sys.statements_with_sorting` point at missing indexes."
+      ],
+      "tags": [
+        "sys schema",
+        "performance_schema",
+        "slow queries",
+        "profiling"
+      ]
+    },
+    {
+      "id": "server-status",
+      "category": "admin",
+      "title": "Connections and uptime",
+      "summary": "Quick health numbers from SHOW GLOBAL STATUS.",
+      "code": "SHOW GLOBAL STATUS\nWHERE variable_name IN ('Uptime', 'Threads_connected', 'Threads_running',\n                        'Max_used_connections', 'Aborted_connects', 'Slow_queries');",
+      "notes": [
+        "If `Max_used_connections` is close to `max_connections`, look for connection leaks before raising the limit."
+      ],
+      "tags": [
+        "status",
+        "threads_connected",
+        "uptime",
+        "monitoring",
+        "connections"
+      ]
+    },
+    {
+      "id": "binary-log-status",
+      "category": "admin",
+      "title": "Binary logs",
+      "summary": "Binary logging is on by default since 8.0. Check the current file and purge old ones safely.",
+      "code": "SELECT @@log_bin, @@binlog_expire_logs_seconds;\nSHOW BINARY LOGS;\n-- PURGE BINARY LOGS BEFORE NOW() - INTERVAL 3 DAY;",
+      "notes": [
+        "`SHOW MASTER STATUS` was replaced by `SHOW BINARY LOG STATUS` in 8.2; MySQL 8.4 only accepts the new form.",
+        "Never delete binlog files by hand. Set `binlog_expire_logs_seconds` (default 30 days) or use `PURGE BINARY LOGS`."
+      ],
+      "tags": [
+        "binlog",
+        "binary log",
+        "replication",
+        "purge",
+        "disk space"
+      ]
+    },
+    {
+      "id": "null-equality",
+      "category": "gotchas",
+      "title": "= NULL never matches",
+      "summary": "Any comparison with NULL is NULL (unknown), which WHERE treats as false.",
+      "code": "SELECT COUNT(*) AS with_equals  FROM customers WHERE city = NULL;\nSELECT COUNT(*) AS with_is_null FROM customers WHERE city IS NULL;\nSELECT COUNT(*) AS not_lahore   FROM customers WHERE city <> 'Lahore';",
+      "output": "+-------------+\n| with_equals |\n+-------------+\n|           0 |\n+-------------+\n+--------------+\n| with_is_null |\n+--------------+\n|            1 |\n+--------------+\n+------------+\n| not_lahore |\n+------------+\n|          2 |\n+------------+",
+      "notes": [
+        "The last query returns 2, not 3: the customer with a NULL city is neither equal nor unequal to Lahore. Add `OR city IS NULL` if you want it."
+      ],
+      "tags": [
+        "null",
+        "is null",
+        "comparison",
+        "three-valued logic"
+      ]
+    },
+    {
+      "id": "not-in-null",
+      "category": "gotchas",
+      "title": "NOT IN with a NULL in the list returns nothing",
+      "summary": "If the subquery yields a NULL, `x NOT IN (...)` is never true. `NOT EXISTS` behaves as expected.",
+      "code": "SELECT COUNT(*) AS not_in\nFROM customers\nWHERE id NOT IN (SELECT 2 UNION SELECT NULL);\n\nSELECT COUNT(*) AS not_exists\nFROM customers c\nWHERE NOT EXISTS (\n  SELECT 1 FROM (SELECT 2 AS id UNION SELECT NULL) x WHERE x.id = c.id\n);",
+      "output": "+--------+\n| not_in |\n+--------+\n|      0 |\n+--------+\n+------------+\n| not_exists |\n+------------+\n|          4 |\n+------------+",
+      "tags": [
+        "not in",
+        "null",
+        "not exists",
+        "subquery"
+      ]
+    },
+    {
+      "id": "string-number-comparison",
+      "category": "gotchas",
+      "title": "Comparing strings with numbers",
+      "summary": "MySQL converts the string to a number: `'abc' = 0` is true and `'12abc' = 12` is true, with warnings.",
+      "code": "SELECT 'abc' = 0 AS abc_is_zero, '12abc' = 12 AS prefix_match, '1e2' = 100 AS scientific;",
+      "output": "+-------------+--------------+------------+\n| abc_is_zero | prefix_match | scientific |\n+-------------+--------------+------------+\n|           1 |            1 |          1 |\n+-------------+--------------+------------+\nWarning (Code 1292): Truncated incorrect DOUBLE value: 'abc'\nWarning (Code 1292): Truncated incorrect DOUBLE value: '12abc'",
+      "notes": [
+        "This also means `WHERE varchar_col = 0` matches every non-numeric value. Compare strings with quoted strings."
+      ],
+      "tags": [
+        "implicit conversion",
+        "type juggling",
+        "comparison",
+        "truncated incorrect double"
+      ]
+    },
+    {
+      "id": "utf8-vs-utf8mb4",
+      "category": "gotchas",
+      "title": "utf8 is not real UTF-8",
+      "summary": "`utf8` (an alias of `utf8mb3`) stores at most 3 bytes per character, so emoji and some CJK characters fail.",
+      "code": "CREATE TABLE legacy (msg VARCHAR(20)) CHARACTER SET utf8mb3;\nINSERT INTO legacy VALUES ('Shabash 👍');",
+      "output": "Warning (Code 1287): 'utf8mb3' is deprecated and will be removed in a future release. Please use utf8mb4 instead\nERROR 1366 (HY000): Incorrect string value: '\\xF0\\x9F\\x91\\x8D' for column 'msg' at row 1",
+      "expectError": 1366,
+      "notes": [
+        "Convert old tables with `ALTER TABLE t CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;` and set the connection charset to utf8mb4 too (PDO: `charset=utf8mb4` in the DSN)."
+      ],
+      "tags": [
+        "utf8",
+        "utf8mb4",
+        "utf8mb3",
+        "emoji",
+        "incorrect string value",
+        "charset"
+      ]
+    },
+    {
+      "id": "collation-case-accents",
+      "category": "gotchas",
+      "title": "Comparisons ignore case and accents by default",
+      "summary": "With `utf8mb4_0900_ai_ci`, `'Ayesha' = 'AYESHA'` and `'café' = 'cafe'` are both true.",
+      "code": "SELECT 'Ayesha' = 'AYESHA'                         AS case_insensitive,\n       'café' = 'cafe'                             AS accent_insensitive,\n       'Ayesha' = 'AYESHA' COLLATE utf8mb4_0900_as_cs AS case_sensitive,\n       'Ayesha' = 'AYESHA' COLLATE utf8mb4_bin     AS binary_collation;",
+      "output": "+------------------+--------------------+----------------+------------------+\n| case_insensitive | accent_insensitive | case_sensitive | binary_collation |\n+------------------+--------------------+----------------+------------------+\n|                1 |                  1 |              0 |                0 |\n+------------------+--------------------+----------------+------------------+",
+      "notes": [
+        "A UNIQUE index follows the collation too: `a@x.com` and `A@x.com` count as duplicates."
+      ],
+      "tags": [
+        "collation",
+        "case sensitive",
+        "accent",
+        "ci",
+        "binary"
+      ]
+    },
+    {
+      "id": "trailing-spaces",
+      "category": "gotchas",
+      "title": "Trailing spaces: PAD SPACE vs NO PAD",
+      "summary": "MySQL 8 `_0900_` collations compare trailing spaces; older collations ignore them.",
+      "code": "SELECT 'a' = 'a '                                  AS utf8mb4_0900_ai_ci,\n       'a' = 'a ' COLLATE utf8mb4_general_ci       AS utf8mb4_general_ci;",
+      "output": "+--------------------+--------------------+\n| utf8mb4_0900_ai_ci | utf8mb4_general_ci |\n+--------------------+--------------------+\n|                  0 |                  1 |\n+--------------------+--------------------+",
+      "notes": [
+        "Upgrading from 5.7 (`utf8mb4_general_ci` or `_unicode_ci`) to the 8.0 default collation can change results and unique key behaviour."
+      ],
+      "tags": [
+        "collation",
+        "trailing spaces",
+        "pad space",
+        "no pad",
+        "upgrade"
+      ]
+    },
+    {
+      "id": "unsigned-subtraction",
+      "category": "gotchas",
+      "title": "UNSIGNED subtraction below zero is an error",
+      "summary": "In strict mode an UNSIGNED result cannot go negative, so `stock - qty` can fail.",
+      "code": "SELECT qty - 2 FROM order_items WHERE order_id = 1 AND product_id = 1;",
+      "output": "ERROR 1690 (22003): BIGINT UNSIGNED value is out of range in '(`cheatsheet_verify`.`order_items`.`qty` - 2)'",
+      "expectError": 1690,
+      "notes": [
+        "Cast first (`CAST(qty AS SIGNED) - 2`), or guard with `WHERE qty >= 2` in updates."
+      ],
+      "tags": [
+        "unsigned",
+        "out of range",
+        "bigint unsigned",
+        "subtraction"
+      ]
+    },
+    {
+      "id": "division",
+      "category": "gotchas",
+      "title": "Division: /, DIV, % and division by zero",
+      "summary": "`/` always returns a decimal, `DIV` an integer, and dividing by zero gives NULL plus a warning.",
+      "code": "SELECT 7 / 2 AS slash, 7 DIV 2 AS div_op, 7 % 2 AS modulo, 1 / 0 AS by_zero;",
+      "output": "+--------+--------+--------+---------+\n| slash  | div_op | modulo | by_zero |\n+--------+--------+--------+---------+\n| 3.5000 |      3 |      1 |    NULL |\n+--------+--------+--------+---------+\nWarning (Code 1365): Division by 0",
+      "notes": [
+        "Inside INSERT or UPDATE in strict mode with `ERROR_FOR_DIVISION_BY_ZERO`, division by zero is an error instead."
+      ],
+      "tags": [
+        "division",
+        "div",
+        "modulo",
+        "division by zero",
+        "integer division"
+      ]
+    },
+    {
+      "id": "group-concat-truncation",
+      "category": "gotchas",
+      "title": "GROUP_CONCAT silently truncates",
+      "summary": "The result is cut at `group_concat_max_len` bytes (1024 by default) with only a warning.",
+      "code": "SET SESSION group_concat_max_len = 20;\nSELECT GROUP_CONCAT(name ORDER BY id) AS names FROM customers;",
+      "output": "+----------------------+\n| names                |\n+----------------------+\n| Ayesha Khan,Bilal Ah |\n+----------------------+\nWarning (Code 1260): Row 2 was cut by GROUP_CONCAT()",
+      "tags": [
+        "group_concat",
+        "truncated",
+        "group_concat_max_len"
+      ]
+    },
+    {
+      "id": "auto-increment-gaps",
+      "category": "gotchas",
+      "title": "AUTO_INCREMENT values have gaps",
+      "summary": "Ids used by rolled-back or failed inserts are not reused. Never rely on ids being consecutive.",
+      "code": "START TRANSACTION;\nINSERT INTO customers (name, email) VALUES ('Ghost', 'ghost@example.com');\nROLLBACK;\n\nINSERT INTO customers (name, email) VALUES ('Real', 'real@example.com');\nSELECT id, name FROM customers WHERE id > 5;",
+      "output": "+----+------+\n| id | name |\n+----+------+\n|  7 | Real |\n+----+------+",
+      "notes": [
+        "Since 8.0 the counter is persisted across restarts, so it no longer drops back to `MAX(id) + 1` after a restart."
+      ],
+      "tags": [
+        "auto_increment",
+        "gaps",
+        "ids",
+        "sequence"
+      ]
+    },
+    {
+      "id": "reserved-words",
+      "category": "gotchas",
+      "title": "New reserved words in MySQL 8",
+      "summary": "Words such as `groups`, `rank`, `row_number` and `lead` became reserved, breaking old table and column names.",
+      "code": "CREATE TABLE groups (id INT);\n\nCREATE TABLE `groups` (id INT, `rank` INT);\nSELECT COUNT(*) AS ok FROM `groups`;",
+      "output": "ERROR 1064 (42000): You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'groups (id INT)' at line 1\n+----+\n| ok |\n+----+\n|  0 |\n+----+",
+      "expectError": 1064,
+      "notes": [
+        "Quote identifiers with backticks, or rename them. ORMs like Eloquent quote column names for you."
+      ],
+      "tags": [
+        "reserved words",
+        "groups",
+        "rank",
+        "backticks",
+        "syntax error",
+        "upgrade"
+      ]
+    },
+    {
+      "id": "between-datetime",
+      "category": "gotchas",
+      "title": "BETWEEN on DATETIME misses the last day",
+      "summary": "`BETWEEN '2026-06-01' AND '2026-06-15'` stops at 00:00 on the 15th. Use a half-open range.",
+      "code": "SELECT COUNT(*) AS with_between\nFROM orders\nWHERE created_at BETWEEN '2026-06-01' AND '2026-06-15';\n\nSELECT COUNT(*) AS half_open\nFROM orders\nWHERE created_at >= '2026-06-01' AND created_at < '2026-06-16';",
+      "output": "+--------------+\n| with_between |\n+--------------+\n|            1 |\n+--------------+\n+-----------+\n| half_open |\n+-----------+\n|         2 |\n+-----------+",
+      "tags": [
+        "between",
+        "datetime",
+        "date range",
+        "end of day"
+      ]
+    },
+    {
+      "id": "strict-mode-errors",
+      "category": "gotchas",
+      "title": "Strict mode rejects bad data (good)",
+      "summary": "With `STRICT_TRANS_TABLES` (default) too-long strings and invalid dates are errors, not silent truncation.",
+      "code": "INSERT INTO customers (name, email) VALUES (REPEAT('x', 101), 'long@example.com');",
+      "output": "ERROR 1406 (22001): Data too long for column 'name' at row 1",
+      "expectError": 1406,
+      "notes": [
+        "Zero dates (`'0000-00-00'`) are rejected too (`NO_ZERO_DATE`). Use NULL for \"no date\".",
+        "Do not \"fix\" errors by removing strict mode in production; you would be storing corrupted data."
+      ],
+      "tags": [
+        "strict mode",
+        "sql_mode",
+        "data too long",
+        "truncation",
+        "zero date"
+      ]
+    },
+    {
+      "id": "limit-in-subquery",
+      "category": "gotchas",
+      "title": "LIMIT inside an IN subquery",
+      "summary": "MySQL does not support `IN (SELECT ... LIMIT n)`. Wrap the subquery in a derived table or use a join.",
+      "code": "SELECT name FROM products\nWHERE id IN (SELECT product_id FROM order_items ORDER BY qty DESC LIMIT 2);\n\nSELECT name FROM products\nWHERE id IN (\n  SELECT product_id FROM (\n    SELECT product_id FROM order_items ORDER BY qty DESC, product_id LIMIT 2\n  ) AS top_items\n)\nORDER BY id;",
+      "output": "ERROR 1235 (42000): This version of MySQL doesn't yet support 'LIMIT & IN/ALL/ANY/SOME subquery'\n+---------------------+\n| name                |\n+---------------------+\n| Mechanical Keyboard |\n| HDMI Cable          |\n+---------------------+",
+      "expectError": 1235,
+      "tags": [
+        "limit",
+        "subquery",
+        "in",
+        "derived table",
+        "not supported"
+      ]
+    },
+    {
+      "id": "update-same-table-subquery",
+      "category": "gotchas",
+      "title": "Updating a table you also select from",
+      "summary": "A subquery on the target table in UPDATE/DELETE gives error 1093. Join to a derived table instead.",
+      "code": "UPDATE products\nSET price = price * 0.9\nWHERE price > (SELECT AVG(price) FROM products);\n\nUPDATE products p\nJOIN (SELECT AVG(price) AS avg_price FROM products) a\nSET p.price = p.price * 0.9\nWHERE p.price > a.avg_price;\n\nSELECT sku, price FROM products ORDER BY id;",
+      "output": "ERROR 1093 (HY000): You can't specify target table 'products' for update in FROM clause\n+-------+----------+\n| sku   | price    |\n+-------+----------+\n| KB-01 |  8500.00 |\n| MS-02 |  2500.00 |\n| MN-27 | 49500.00 |\n| HD-01 |  4200.00 |\n| CB-03 |   900.00 |\n+-------+----------+",
+      "expectError": 1093,
+      "notes": [
+        "The aggregate makes the derived table materialized, which is what allows it."
+      ],
+      "tags": [
+        "error 1093",
+        "update",
+        "subquery",
+        "same table",
+        "can't specify target table"
+      ]
+    },
+    {
+      "id": "order-by-limit-nondeterministic",
+      "category": "gotchas",
+      "title": "ORDER BY on non-unique columns is not stable",
+      "summary": "With ties, MySQL may return tied rows in any order, so pages can repeat or skip rows.",
+      "code": "-- Two employees earn 320000: their order is not guaranteed\nSELECT name, salary FROM employees ORDER BY salary DESC LIMIT 3;\n\n-- Add a unique tie-breaker for stable pages\nSELECT name, salary FROM employees ORDER BY salary DESC, id LIMIT 3;",
+      "tags": [
+        "order by",
+        "limit",
+        "pagination",
+        "ties",
+        "nondeterministic"
       ]
     }
   ]
