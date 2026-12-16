@@ -27,6 +27,10 @@ export function entryBadges(entry) {
 export function renderBody(entry, ctx) {
   const lang = entry.lang ?? 'sql';
   let html = `<p class="summary">${ctx.inline(entry.summary)}</p>`;
+  if (entry.setup) {
+    html += '<details class="setup"><summary>Setup used for this result</summary>'
+      + `${ctx.code(entry.setup, { lang: 'sql', label: 'setup' })}</details>`;
+  }
   html += ctx.code(entry.code, { lang, label: LABELS[lang] ?? lang });
   if (entry.output !== undefined) {
     html += ctx.code(entry.output, { label: 'result', copy: false, output: true, wrap: false });
