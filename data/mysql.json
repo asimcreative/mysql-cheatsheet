@@ -47,6 +47,11 @@
       "id": "json",
       "name": "JSON",
       "description": "The JSON column type, path operators, JSON_TABLE and indexing JSON values."
+    },
+    {
+      "id": "indexes",
+      "name": "Indexes and EXPLAIN",
+      "description": "Composite and covering indexes, the leftmost prefix rule and reading EXPLAIN output."
     }
   ],
   "entries": [
@@ -1367,6 +1372,236 @@
         "json_keys",
         "json_length",
         "inspect"
+      ]
+    },
+    {
+      "id": "create-index",
+      "category": "indexes",
+      "title": "Create, list and drop indexes",
+      "summary": "Add indexes for columns you filter, join or sort on. List them from information_schema.",
+      "code": "CREATE INDEX idx_customers_city ON customers (city);\nALTER TABLE products ADD UNIQUE INDEX uq_products_name (name);\nCREATE INDEX idx_customers_email_prefix ON customers (email(10));\n\nSELECT index_name, seq_in_index, column_name, sub_part, non_unique\nFROM information_schema.statistics\nWHERE table_schema = DATABASE() AND table_name = 'customers'\nORDER BY index_name, seq_in_index;\n\nDROP INDEX idx_customers_email_prefix ON customers;",
+      "output": "+----------------------------+--------------+-------------+----------+------------+\n| INDEX_NAME                 | SEQ_IN_INDEX | COLUMN_NAME | SUB_PART | NON_UNIQUE |\n+----------------------------+--------------+-------------+----------+------------+\n| email                      |            1 | email       |     NULL |          0 |\n| idx_customers_city         |            1 | city        |     NULL |          1 |\n| idx_customers_email_prefix |            1 | email       |       10 |          1 |\n| PRIMARY                    |            1 | id          |     NULL |          0 |\n+----------------------------+--------------+-------------+----------+------------+",
+      "notes": [
+        "Primary keys, unique keys and foreign keys already have indexes. Do not add duplicates.",
+        "A prefix index (`email(10)`) is smaller but cannot cover a query or enforce full-value uniqueness.",
+        "`SHOW INDEX FROM customers;` gives the same information plus cardinality estimates."
+      ],
+      "tags": [
+        "create index",
+        "drop index",
+        "unique index",
+        "show index",
+        "prefix index"
+      ]
+    },
+    {
+      "id": "explain-basics",
+      "category": "indexes",
+      "title": "Reading EXPLAIN",
+      "summary": "Ask MySQL how it will run a query. Check `type`, `key`, `rows` and `Extra` first.",
+      "code": "CREATE INDEX idx_events_user_type ON events (user_id, type);\n\nEXPLAIN SELECT id, created_at\nFROM events\nWHERE user_id = 42 AND type = 'signup'\\G",
+      "output": "*************************** 1. row ***************************\n           id: 1\n  select_type: SIMPLE\n        table: events\n   partitions: NULL\n         type: ref\npossible_keys: idx_events_user_type\n          key: idx_events_user_type\n      key_len: 86\n          ref: const,const\n         rows: 10\n     filtered: 100.00\n        Extra: NULL",
+      "setup": "SET SESSION cte_max_recursion_depth = 5000;\nCREATE TABLE events (\n  id         INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,\n  user_id    INT UNSIGNED NOT NULL,\n  type       VARCHAR(20)  NOT NULL,\n  created_at DATETIME     NOT NULL\n);\nINSERT INTO events (user_id, type, created_at)\nWITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2000)\nSELECT i % 200, ELT(1 + i % 4, 'view', 'click', 'signup', 'purchase'), '2026-01-01' + INTERVAL i MINUTE\nFROM n;\nANALYZE TABLE events;",
+      "notes": [
+        "`type` from best to worst: `const`/`eq_ref` (one row), `ref` (index lookup), `range`, `index` (full index scan), `ALL` (full table scan).",
+        "`key` is the index chosen; `key_len` shows how much of it is used (here 4 bytes of INT plus 82 of VARCHAR(20) utf8mb4: both columns).",
+        "`rows` is the estimated rows to examine. `Extra: Using filesort` or `Using temporary` hint at extra work."
+      ],
+      "tags": [
+        "explain",
+        "query plan",
+        "type",
+        "key",
+        "rows",
+        "performance"
+      ]
+    },
+    {
+      "id": "composite-index-leftmost",
+      "category": "indexes",
+      "title": "Composite indexes and the leftmost prefix rule",
+      "summary": "An index on `(a, b)` helps queries on `a` and on `a AND b`, but not on `b` alone.",
+      "code": "CREATE INDEX idx_events_user_type ON events (user_id, type);\n\nEXPLAIN SELECT * FROM events WHERE user_id = 42;      -- uses the index\nEXPLAIN SELECT * FROM events WHERE type = 'click';    -- cannot: type is not leftmost",
+      "output": "+----+-------------+--------+------------+------+----------------------+----------------------+---------+-------+------+----------+-------+\n| id | select_type | table  | partitions | type | possible_keys        | key                  | key_len | ref   | rows | filtered | Extra |\n+----+-------------+--------+------------+------+----------------------+----------------------+---------+-------+------+----------+-------+\n|  1 | SIMPLE      | events | NULL       | ref  | idx_events_user_type | idx_events_user_type | 4       | const |   10 |   100.00 | NULL  |\n+----+-------------+--------+------------+------+----------------------+----------------------+---------+-------+------+----------+-------+\n+----+-------------+--------+------------+------+---------------+------+---------+------+------+----------+-------------+\n| id | select_type | table  | partitions | type | possible_keys | key  | key_len | ref  | rows | filtered | Extra       |\n+----+-------------+--------+------------+------+---------------+------+---------+------+------+----------+-------------+\n|  1 | SIMPLE      | events | NULL       | ALL  | NULL          | NULL | NULL    | NULL | 2000 |    10.00 | Using where |\n+----+-------------+--------+------------+------+---------------+------+---------+------+------+----------+-------------+",
+      "setup": "SET SESSION cte_max_recursion_depth = 5000;\nCREATE TABLE events (\n  id         INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,\n  user_id    INT UNSIGNED NOT NULL,\n  type       VARCHAR(20)  NOT NULL,\n  created_at DATETIME     NOT NULL\n);\nINSERT INTO events (user_id, type, created_at)\nWITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2000)\nSELECT i % 200, ELT(1 + i % 4, 'view', 'click', 'signup', 'purchase'), '2026-01-01' + INTERVAL i MINUTE\nFROM n;\nANALYZE TABLE events;",
+      "notes": [
+        "Order columns by how you query: equality columns first, then the range or sort column, e.g. `(status, created_at)` for `WHERE status = ? ORDER BY created_at`.",
+        "Since 8.0.13 the optimizer can sometimes use a \"skip scan\" when the first column has few distinct values. Do not design around it."
+      ],
+      "tags": [
+        "composite index",
+        "multi-column index",
+        "leftmost prefix",
+        "index order"
+      ]
+    },
+    {
+      "id": "covering-index",
+      "category": "indexes",
+      "title": "Covering indexes: \"Using index\"",
+      "summary": "When every column the query needs is in the index, MySQL never touches the table rows.",
+      "code": "CREATE INDEX idx_events_user_type ON events (user_id, type);\n\nEXPLAIN SELECT user_id, type FROM events WHERE user_id = 42;\nEXPLAIN SELECT user_id, type, created_at FROM events WHERE user_id = 42;",
+      "output": "+----+-------------+--------+------------+------+----------------------+----------------------+---------+-------+------+----------+-------------+\n| id | select_type | table  | partitions | type | possible_keys        | key                  | key_len | ref   | rows | filtered | Extra       |\n+----+-------------+--------+------------+------+----------------------+----------------------+---------+-------+------+----------+-------------+\n|  1 | SIMPLE      | events | NULL       | ref  | idx_events_user_type | idx_events_user_type | 4       | const |   10 |   100.00 | Using index |\n+----+-------------+--------+------------+------+----------------------+----------------------+---------+-------+------+----------+-------------+\n+----+-------------+--------+------------+------+----------------------+----------------------+---------+-------+------+----------+-------+\n| id | select_type | table  | partitions | type | possible_keys        | key                  | key_len | ref   | rows | filtered | Extra |\n+----+-------------+--------+------------+------+----------------------+----------------------+---------+-------+------+----------+-------+\n|  1 | SIMPLE      | events | NULL       | ref  | idx_events_user_type | idx_events_user_type | 4       | const |   10 |   100.00 | NULL  |\n+----+-------------+--------+------------+------+----------------------+----------------------+---------+-------+------+----------+-------+",
+      "setup": "SET SESSION cte_max_recursion_depth = 5000;\nCREATE TABLE events (\n  id         INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,\n  user_id    INT UNSIGNED NOT NULL,\n  type       VARCHAR(20)  NOT NULL,\n  created_at DATETIME     NOT NULL\n);\nINSERT INTO events (user_id, type, created_at)\nWITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2000)\nSELECT i % 200, ELT(1 + i % 4, 'view', 'click', 'signup', 'purchase'), '2026-01-01' + INTERVAL i MINUTE\nFROM n;\nANALYZE TABLE events;",
+      "notes": [
+        "`Extra: Using index` means the query was answered from the index alone.",
+        "InnoDB secondary indexes always contain the primary key, so `id` is covered for free.",
+        "Avoid `SELECT *` in hot queries: it can never be covered."
+      ],
+      "tags": [
+        "covering index",
+        "using index",
+        "index only scan",
+        "performance"
+      ]
+    },
+    {
+      "id": "explain-analyze",
+      "category": "indexes",
+      "title": "EXPLAIN ANALYZE and FORMAT=TREE",
+      "since": "8.0.18",
+      "summary": "Run the query and show the real time and row counts for each step, next to the estimates.",
+      "code": "EXPLAIN FORMAT=TREE\nSELECT type, COUNT(*) FROM events WHERE user_id < 10 GROUP BY type\\G\n\nEXPLAIN ANALYZE\nSELECT type, COUNT(*) FROM events WHERE user_id < 10 GROUP BY type\\G",
+      "setup": "SET SESSION cte_max_recursion_depth = 5000;\nCREATE TABLE events (\n  id         INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,\n  user_id    INT UNSIGNED NOT NULL,\n  type       VARCHAR(20)  NOT NULL,\n  created_at DATETIME     NOT NULL\n);\nINSERT INTO events (user_id, type, created_at)\nWITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2000)\nSELECT i % 200, ELT(1 + i % 4, 'view', 'click', 'signup', 'purchase'), '2026-01-01' + INTERVAL i MINUTE\nFROM n;\nANALYZE TABLE events;",
+      "notes": [
+        "Output looks like `-> Table scan on events  (cost=203 rows=2000) (actual time=0.04..0.6 rows=2000 loops=1)`. Compare estimated `rows` with actual `rows`: a big gap means stale statistics (run `ANALYZE TABLE`).",
+        "`EXPLAIN ANALYZE` really executes the query, so be careful with slow ones on production. `FORMAT=TREE` (8.0.16+) only shows the plan."
+      ],
+      "tags": [
+        "explain analyze",
+        "format=tree",
+        "profiling",
+        "actual time"
+      ]
+    },
+    {
+      "id": "index-killers",
+      "category": "indexes",
+      "title": "Things that stop an index being used",
+      "summary": "Wrapping the column in a function, a leading wildcard, or comparing a string column with a number.",
+      "code": "-- Function on the column: reads all 2,000 index entries (type: index)\nEXPLAIN SELECT id FROM events WHERE DATE(created_at) = '2026-01-01';\n-- Same filter as a range: only the matching part (type: range)\nEXPLAIN SELECT id FROM events WHERE created_at >= '2026-01-01' AND created_at < '2026-01-02';\n\n-- Leading wildcard scans everything; a fixed prefix can seek\nEXPLAIN SELECT id FROM events WHERE type LIKE '%ick';\nEXPLAIN SELECT id FROM events WHERE type LIKE 'cli%';",
+      "output": "+----+-------------+--------+------------+-------+---------------+--------------------+---------+------+------+----------+--------------------------+\n| id | select_type | table  | partitions | type  | possible_keys | key                | key_len | ref  | rows | filtered | Extra                    |\n+----+-------------+--------+------------+-------+---------------+--------------------+---------+------+------+----------+--------------------------+\n|  1 | SIMPLE      | events | NULL       | index | NULL          | idx_events_created | 5       | NULL | 2000 |   100.00 | Using where; Using index |\n+----+-------------+--------+------------+-------+---------------+--------------------+---------+------+------+----------+--------------------------+\n+----+-------------+--------+------------+-------+--------------------+--------------------+---------+------+------+----------+--------------------------+\n| id | select_type | table  | partitions | type  | possible_keys      | key                | key_len | ref  | rows | filtered | Extra                    |\n+----+-------------+--------+------------+-------+--------------------+--------------------+---------+------+------+----------+--------------------------+\n|  1 | SIMPLE      | events | NULL       | range | idx_events_created | idx_events_created | 5       | NULL | 1439 |   100.00 | Using where; Using index |\n+----+-------------+--------+------------+-------+--------------------+--------------------+---------+------+------+----------+--------------------------+\n+----+-------------+--------+------------+-------+---------------+-----------------+---------+------+------+----------+--------------------------+\n| id | select_type | table  | partitions | type  | possible_keys | key             | key_len | ref  | rows | filtered | Extra                    |\n+----+-------------+--------+------------+-------+---------------+-----------------+---------+------+------+----------+--------------------------+\n|  1 | SIMPLE      | events | NULL       | index | NULL          | idx_events_type | 82      | NULL | 2000 |    11.11 | Using where; Using index |\n+----+-------------+--------+------------+-------+---------------+-----------------+---------+------+------+----------+--------------------------+\n+----+-------------+--------+------------+-------+-----------------+-----------------+---------+------+------+----------+--------------------------+\n| id | select_type | table  | partitions | type  | possible_keys   | key             | key_len | ref  | rows | filtered | Extra                    |\n+----+-------------+--------+------------+-------+-----------------+-----------------+---------+------+------+----------+--------------------------+\n|  1 | SIMPLE      | events | NULL       | range | idx_events_type | idx_events_type | 82      | NULL |  500 |   100.00 | Using where; Using index |\n+----+-------------+--------+------------+-------+-----------------+-----------------+---------+------+------+----------+--------------------------+",
+      "setup": "SET SESSION cte_max_recursion_depth = 5000;\nCREATE TABLE events (\n  id         INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,\n  user_id    INT UNSIGNED NOT NULL,\n  type       VARCHAR(20)  NOT NULL,\n  created_at DATETIME     NOT NULL\n);\nINSERT INTO events (user_id, type, created_at)\nWITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2000)\nSELECT i % 200, ELT(1 + i % 4, 'view', 'click', 'signup', 'purchase'), '2026-01-01' + INTERVAL i MINUTE\nFROM n;\nANALYZE TABLE events;\nCREATE INDEX idx_events_created ON events (created_at);\nCREATE INDEX idx_events_type ON events (type);\nANALYZE TABLE events;",
+      "notes": [
+        "Comparing a `VARCHAR` column with a number (`WHERE phone = 3001234567`) converts every row and cannot use the index. Quote the value.",
+        "If you must filter on an expression, index the expression (functional index, next card)."
+      ],
+      "tags": [
+        "index",
+        "sargable",
+        "function",
+        "like",
+        "wildcard",
+        "implicit conversion",
+        "performance"
+      ]
+    },
+    {
+      "id": "functional-index",
+      "category": "indexes",
+      "title": "Functional (expression) indexes",
+      "since": "8.0.13",
+      "summary": "Index the result of an expression. Note the double parentheses.",
+      "code": "CREATE INDEX idx_events_day ON events ((DATE(created_at)));\n\nEXPLAIN SELECT COUNT(*) FROM events WHERE DATE(created_at) = '2026-01-01';",
+      "output": "+----+-------------+--------+------------+------+----------------+----------------+---------+-------+------+----------+-------+\n| id | select_type | table  | partitions | type | possible_keys  | key            | key_len | ref   | rows | filtered | Extra |\n+----+-------------+--------+------------+------+----------------+----------------+---------+-------+------+----------+-------+\n|  1 | SIMPLE      | events | NULL       | ref  | idx_events_day | idx_events_day | 4       | const | 1439 |   100.00 | NULL  |\n+----+-------------+--------+------------+------+----------------+----------------+---------+-------+------+----------+-------+",
+      "setup": "SET SESSION cte_max_recursion_depth = 5000;\nCREATE TABLE events (\n  id         INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,\n  user_id    INT UNSIGNED NOT NULL,\n  type       VARCHAR(20)  NOT NULL,\n  created_at DATETIME     NOT NULL\n);\nINSERT INTO events (user_id, type, created_at)\nWITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2000)\nSELECT i % 200, ELT(1 + i % 4, 'view', 'click', 'signup', 'purchase'), '2026-01-01' + INTERVAL i MINUTE\nFROM n;\nANALYZE TABLE events;",
+      "notes": [
+        "The query must use exactly the same expression as the index. Before 8.0.13, add a generated column and index that."
+      ],
+      "tags": [
+        "functional index",
+        "expression index",
+        "generated column"
+      ]
+    },
+    {
+      "id": "json-multi-valued-index",
+      "category": "indexes",
+      "title": "Index JSON: generated column or multi-valued index",
+      "since": "8.0.17",
+      "summary": "Index a scalar inside JSON with a generated column, or every element of a JSON array with a multi-valued index.",
+      "code": "ALTER TABLE products\n  ADD COLUMN color VARCHAR(20) AS (attributes->>'$.color'),\n  ADD INDEX idx_products_color (color);\n\nCREATE INDEX idx_products_ports\n  ON products ((CAST(attributes->'$.ports' AS CHAR(10) ARRAY)));\n\nSELECT sku FROM products WHERE color = 'white';\nSELECT sku FROM products WHERE 'HDMI' MEMBER OF (attributes->'$.ports');",
+      "output": "+-------+\n| sku   |\n+-------+\n| MS-02 |\n+-------+\n+-------+\n| sku   |\n+-------+\n| MN-27 |\n+-------+",
+      "notes": [
+        "Multi-valued indexes are used by `MEMBER OF`, `JSON_CONTAINS()` and `JSON_OVERLAPS()`."
+      ],
+      "tags": [
+        "json index",
+        "multi-valued index",
+        "generated column",
+        "member of"
+      ]
+    },
+    {
+      "id": "invisible-index",
+      "category": "indexes",
+      "title": "Invisible indexes",
+      "since": "8.0",
+      "summary": "Hide an index from the optimizer to test the impact of dropping it, without actually dropping it.",
+      "code": "CREATE INDEX idx_events_user ON events (user_id);\nALTER TABLE events ALTER INDEX idx_events_user INVISIBLE;\n\nEXPLAIN SELECT * FROM events WHERE user_id = 42;\n\nALTER TABLE events ALTER INDEX idx_events_user VISIBLE;",
+      "output": "+----+-------------+--------+------------+------+---------------+------+---------+------+------+----------+-------------+\n| id | select_type | table  | partitions | type | possible_keys | key  | key_len | ref  | rows | filtered | Extra       |\n+----+-------------+--------+------------+------+---------------+------+---------+------+------+----------+-------------+\n|  1 | SIMPLE      | events | NULL       | ALL  | NULL          | NULL | NULL    | NULL | 2000 |     0.50 | Using where |\n+----+-------------+--------+------------+------+---------------+------+---------+------+------+----------+-------------+",
+      "setup": "SET SESSION cte_max_recursion_depth = 5000;\nCREATE TABLE events (\n  id         INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,\n  user_id    INT UNSIGNED NOT NULL,\n  type       VARCHAR(20)  NOT NULL,\n  created_at DATETIME     NOT NULL\n);\nINSERT INTO events (user_id, type, created_at)\nWITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2000)\nSELECT i % 200, ELT(1 + i % 4, 'view', 'click', 'signup', 'purchase'), '2026-01-01' + INTERVAL i MINUTE\nFROM n;\nANALYZE TABLE events;",
+      "notes": [
+        "An invisible index is still maintained on writes, so switching back is instant. A primary key cannot be invisible."
+      ],
+      "tags": [
+        "invisible index",
+        "drop index safely",
+        "optimizer"
+      ]
+    },
+    {
+      "id": "descending-index",
+      "category": "indexes",
+      "title": "Descending indexes for mixed sort orders",
+      "since": "8.0",
+      "summary": "Real `DESC` index columns avoid a filesort when sorting one column up and another down.",
+      "code": "CREATE INDEX idx_events_type_created ON events (type ASC, created_at DESC);\n\nEXPLAIN SELECT id, type, created_at\nFROM events\nORDER BY type ASC, created_at DESC\nLIMIT 5;",
+      "output": "+----+-------------+--------+------------+-------+---------------+-------------------------+---------+------+------+----------+-------------+\n| id | select_type | table  | partitions | type  | possible_keys | key                     | key_len | ref  | rows | filtered | Extra       |\n+----+-------------+--------+------------+-------+---------------+-------------------------+---------+------+------+----------+-------------+\n|  1 | SIMPLE      | events | NULL       | index | NULL          | idx_events_type_created | 87      | NULL |    5 |   100.00 | Using index |\n+----+-------------+--------+------------+-------+---------------+-------------------------+---------+------+------+----------+-------------+",
+      "setup": "SET SESSION cte_max_recursion_depth = 5000;\nCREATE TABLE events (\n  id         INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,\n  user_id    INT UNSIGNED NOT NULL,\n  type       VARCHAR(20)  NOT NULL,\n  created_at DATETIME     NOT NULL\n);\nINSERT INTO events (user_id, type, created_at)\nWITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2000)\nSELECT i % 200, ELT(1 + i % 4, 'view', 'click', 'signup', 'purchase'), '2026-01-01' + INTERVAL i MINUTE\nFROM n;\nANALYZE TABLE events;",
+      "notes": [
+        "Before 8.0, `DESC` in an index definition was parsed but ignored."
+      ],
+      "tags": [
+        "descending index",
+        "order by",
+        "filesort",
+        "sort"
+      ]
+    },
+    {
+      "id": "fulltext-search",
+      "category": "indexes",
+      "title": "FULLTEXT search",
+      "summary": "Word-based search on text columns with `MATCH ... AGAINST`, much faster than `LIKE '%word%'`.",
+      "code": "CREATE FULLTEXT INDEX ft_products_name ON products (name);\n\nSELECT name\nFROM products\nWHERE MATCH(name) AGAINST('+wireless -keyboard' IN BOOLEAN MODE);\n\nSELECT name\nFROM products\nWHERE MATCH(name) AGAINST('monit*' IN BOOLEAN MODE);",
+      "output": "Warning (Code 124): InnoDB rebuilding table to add column FTS_DOC_ID\n+----------------+\n| name           |\n+----------------+\n| Wireless Mouse |\n+----------------+\n+--------------+\n| name         |\n+--------------+\n| 27in Monitor |\n+--------------+",
+      "notes": [
+        "The first FULLTEXT index on a table rebuilds it to add a hidden `FTS_DOC_ID` column, hence the warning.",
+        "InnoDB ignores words shorter than `innodb_ft_min_token_size` (3) and stopwords by default.",
+        "Natural language mode (the default) returns rows sorted by relevance; boolean mode supports `+`, `-`, `*` and quoted phrases."
+      ],
+      "tags": [
+        "fulltext",
+        "match against",
+        "search",
+        "boolean mode"
+      ]
+    },
+    {
+      "id": "unused-indexes",
+      "category": "indexes",
+      "title": "Find unused and redundant indexes",
+      "summary": "The sys schema lists indexes not used since the server started, and indexes made redundant by others.",
+      "code": "SELECT object_schema, object_name, index_name\nFROM sys.schema_unused_indexes\nWHERE object_schema = DATABASE();\n\nSELECT table_name, redundant_index_name, dominant_index_name\nFROM sys.schema_redundant_indexes\nWHERE table_schema = DATABASE();",
+      "notes": [
+        "Usage counters reset on restart. Check after the server has run real traffic for a while, and make an index invisible before dropping it."
+      ],
+      "tags": [
+        "sys schema",
+        "unused indexes",
+        "redundant indexes",
+        "cleanup"
       ]
     }
   ]

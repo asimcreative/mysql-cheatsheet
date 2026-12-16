@@ -27,9 +27,12 @@ const dataPath = join(root, 'data', 'mysql.json');
 const schemaPath = join(root, 'sql', 'sample-schema.sql');
 
 // Normalise client output: CRLF, the "at line N" part of errors, trailing space.
+// --show-warnings is on so real warnings appear in results; the one exception
+// is note 1003, the rewritten query that every EXPLAIN adds, which is dropped.
 export function cleanOutput(text) {
   return text
     .replace(/\r\n/g, '\n')
+    .replace(/^Note \(Code 1003\): .*\n?/gm, '')
     .replace(/^(ERROR \d+ \([0-9A-Z]+\)) at line \d+/gm, '$1')
     .split('\n')
     .map((line) => line.replace(/\s+$/, ''))
