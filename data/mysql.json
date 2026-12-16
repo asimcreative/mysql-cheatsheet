@@ -52,6 +52,16 @@
       "id": "indexes",
       "name": "Indexes and EXPLAIN",
       "description": "Composite and covering indexes, the leftmost prefix rule and reading EXPLAIN output."
+    },
+    {
+      "id": "transactions",
+      "name": "Transactions and locking",
+      "description": "COMMIT, ROLLBACK, savepoints, isolation levels and row locks."
+    },
+    {
+      "id": "users",
+      "name": "Users and privileges",
+      "description": "Accounts, GRANT and REVOKE, roles and password policies."
     }
   ],
   "entries": [
@@ -1602,6 +1612,331 @@
         "unused indexes",
         "redundant indexes",
         "cleanup"
+      ]
+    },
+    {
+      "id": "transaction-basics",
+      "category": "transactions",
+      "title": "START TRANSACTION, COMMIT, ROLLBACK",
+      "summary": "Group statements so they all succeed or all fail. Nothing is visible to others until COMMIT.",
+      "code": "START TRANSACTION;\nUPDATE products SET stock = stock - 1 WHERE sku = 'KB-01';\nINSERT INTO orders (customer_id, status, total, created_at)\n  VALUES (2, 'paid', 8500, '2026-12-16 10:00:00');\nROLLBACK;\n\nSELECT stock FROM products WHERE sku = 'KB-01';\nSELECT COUNT(*) AS orders FROM orders;",
+      "output": "+-------+\n| stock |\n+-------+\n|    12 |\n+-------+\n+--------+\n| orders |\n+--------+\n|      7 |\n+--------+",
+      "notes": [
+        "Use InnoDB: MyISAM tables ignore transactions.",
+        "In application code, wrap the work in try/catch and roll back on any exception (Laravel: `DB::transaction(fn () => ...)`)."
+      ],
+      "tags": [
+        "transaction",
+        "commit",
+        "rollback",
+        "begin",
+        "atomic"
+      ]
+    },
+    {
+      "id": "savepoints",
+      "category": "transactions",
+      "title": "SAVEPOINT and partial rollback",
+      "summary": "Roll back part of a transaction while keeping the earlier work.",
+      "code": "START TRANSACTION;\nUPDATE products SET price = 9000 WHERE sku = 'KB-01';\nSAVEPOINT before_mouse;\nUPDATE products SET price = 1 WHERE sku = 'MS-02';\nROLLBACK TO SAVEPOINT before_mouse;\nCOMMIT;\n\nSELECT sku, price FROM products WHERE sku IN ('KB-01', 'MS-02') ORDER BY sku;",
+      "output": "+-------+---------+\n| sku   | price   |\n+-------+---------+\n| KB-01 | 9000.00 |\n| MS-02 | 2500.00 |\n+-------+---------+",
+      "tags": [
+        "savepoint",
+        "rollback to",
+        "nested transaction"
+      ]
+    },
+    {
+      "id": "autocommit",
+      "category": "transactions",
+      "title": "autocommit",
+      "summary": "By default every statement commits on its own. Turn autocommit off and you must COMMIT yourself.",
+      "code": "SELECT @@autocommit;\n\nSET autocommit = 0;\nDELETE FROM order_items WHERE order_id = 7;\nROLLBACK;\nSET autocommit = 1;\n\nSELECT COUNT(*) AS items_for_order_7 FROM order_items WHERE order_id = 7;",
+      "output": "+--------------+\n| @@autocommit |\n+--------------+\n|            1 |\n+--------------+\n+-------------------+\n| items_for_order_7 |\n+-------------------+\n|                 1 |\n+-------------------+",
+      "notes": [
+        "With autocommit off, a forgotten open transaction holds locks and old row versions until the connection closes."
+      ],
+      "tags": [
+        "autocommit",
+        "implicit transaction"
+      ]
+    },
+    {
+      "id": "isolation-levels",
+      "category": "transactions",
+      "title": "Transaction isolation levels",
+      "summary": "Choose how much a transaction sees of other transactions' changes. InnoDB defaults to REPEATABLE READ.",
+      "code": "SELECT @@transaction_isolation;\n\nSET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED;\nSELECT @@transaction_isolation;\n\n-- Only for the next transaction:\nSET TRANSACTION ISOLATION LEVEL SERIALIZABLE;",
+      "output": "+-------------------------+\n| @@transaction_isolation |\n+-------------------------+\n| REPEATABLE-READ         |\n+-------------------------+\n+-------------------------+\n| @@transaction_isolation |\n+-------------------------+\n| READ-COMMITTED          |\n+-------------------------+",
+      "notes": [
+        "`READ UNCOMMITTED`: can see uncommitted changes (dirty reads). Rarely a good idea.",
+        "`READ COMMITTED`: each statement sees the latest committed data. Common choice for high-write OLTP apps.",
+        "`REPEATABLE READ` (default): plain SELECTs in a transaction see the snapshot taken at the first read. Locking reads use next-key locks to block phantom inserts.",
+        "`SERIALIZABLE`: plain SELECTs become locking reads (`FOR SHARE`) when autocommit is off. Safest, least concurrent."
+      ],
+      "tags": [
+        "isolation level",
+        "repeatable read",
+        "read committed",
+        "serializable",
+        "dirty read",
+        "phantom"
+      ]
+    },
+    {
+      "id": "consistent-snapshot",
+      "category": "transactions",
+      "title": "REPEATABLE READ snapshot in practice",
+      "summary": "Two sessions side by side: a plain SELECT keeps seeing its snapshot, a locking read sees the latest commit.",
+      "lang": "text",
+      "code": "Session A                                    Session B\n---------------------------------------      ---------------------------------------\nSTART TRANSACTION;\nSELECT stock FROM products WHERE id = 1;\n  -- 12\n                                             UPDATE products SET stock = 0 WHERE id = 1;\n                                             -- autocommit: committed\nSELECT stock FROM products WHERE id = 1;\n  -- still 12 (same snapshot)\nSELECT stock FROM products WHERE id = 1\n  FOR UPDATE;\n  -- 0 (locking reads see the latest data)\nCOMMIT;",
+      "verify": false,
+      "notes": [
+        "This is why \"read, then update based on what you read\" needs `SELECT ... FOR UPDATE` (or an atomic `UPDATE ... SET stock = stock - 1 WHERE stock > 0`)."
+      ],
+      "tags": [
+        "mvcc",
+        "snapshot",
+        "consistent read",
+        "repeatable read"
+      ]
+    },
+    {
+      "id": "select-for-update",
+      "category": "transactions",
+      "title": "SELECT ... FOR UPDATE and FOR SHARE",
+      "summary": "Lock the rows you read so nobody can change them until you commit. Prevents lost updates.",
+      "code": "START TRANSACTION;\n\nSELECT id, stock FROM products WHERE sku = 'MN-27' FOR UPDATE;\n\nUPDATE products SET stock = stock - 1 WHERE sku = 'MN-27' AND stock > 0;\nSELECT ROW_COUNT() AS reserved;\n\nCOMMIT;",
+      "output": "+----+-------+\n| id | stock |\n+----+-------+\n|  3 |     5 |\n+----+-------+\n+----------+\n| reserved |\n+----------+\n|        1 |\n+----------+",
+      "notes": [
+        "`FOR UPDATE` takes exclusive locks; `FOR SHARE` (8.0, formerly `LOCK IN SHARE MODE`) lets others read-lock but not write.",
+        "Lock through an index: without one, InnoDB locks every row it scans."
+      ],
+      "tags": [
+        "for update",
+        "for share",
+        "row lock",
+        "pessimistic locking",
+        "lost update"
+      ]
+    },
+    {
+      "id": "skip-locked-queue",
+      "category": "transactions",
+      "title": "Job queues with SKIP LOCKED",
+      "since": "8.0.1",
+      "summary": "Workers grab the next unlocked job without waiting on each other. `NOWAIT` fails fast instead.",
+      "code": "START TRANSACTION;\n\nSELECT id, payload\nFROM jobs\nWHERE status = 'queued'\nORDER BY id\nLIMIT 1\nFOR UPDATE SKIP LOCKED;\n\nUPDATE jobs SET status = 'running' WHERE id = 1;\nCOMMIT;",
+      "output": "+----+------------+\n| id | payload    |\n+----+------------+\n|  1 | send email |\n+----+------------+",
+      "setup": "CREATE TABLE jobs (\n  id INT AUTO_INCREMENT PRIMARY KEY,\n  payload VARCHAR(50),\n  status ENUM('queued', 'running', 'done') NOT NULL DEFAULT 'queued',\n  INDEX idx_jobs_status (status, id)\n);\nINSERT INTO jobs (payload) VALUES ('send email'), ('resize image'), ('sync stock');",
+      "notes": [
+        "A second worker running the same SELECT at the same time skips job 1 and gets job 2. With `FOR UPDATE NOWAIT` it would get error 3572 instead of waiting."
+      ],
+      "tags": [
+        "skip locked",
+        "nowait",
+        "queue",
+        "workers",
+        "locking"
+      ]
+    },
+    {
+      "id": "optimistic-locking",
+      "category": "transactions",
+      "title": "Optimistic locking with a version column",
+      "summary": "No locks held while the user edits: the UPDATE only succeeds if nobody changed the row in between.",
+      "code": "-- Both users loaded version 1. The first save wins:\nUPDATE products SET price = 8000, version = version + 1\nWHERE id = 1 AND version = 1;\nSELECT ROW_COUNT() AS first_save;\n\n-- The second save matches no row, so the app reports a conflict:\nUPDATE products SET price = 7500, version = version + 1\nWHERE id = 1 AND version = 1;\nSELECT ROW_COUNT() AS second_save;",
+      "output": "+------------+\n| first_save |\n+------------+\n|          1 |\n+------------+\n+-------------+\n| second_save |\n+-------------+\n|           0 |\n+-------------+",
+      "setup": "ALTER TABLE products ADD COLUMN version INT UNSIGNED NOT NULL DEFAULT 1;",
+      "tags": [
+        "optimistic locking",
+        "version",
+        "concurrency",
+        "conflict"
+      ]
+    },
+    {
+      "id": "implicit-commit",
+      "category": "transactions",
+      "title": "Statements that commit implicitly",
+      "summary": "DDL such as CREATE, ALTER, DROP and TRUNCATE commits the open transaction. ROLLBACK cannot undo it.",
+      "code": "START TRANSACTION;\nINSERT INTO customers (name, email) VALUES ('Temp', 'temp@example.com');\nCREATE TABLE scratch (id INT);   -- commits the INSERT above\nROLLBACK;\n\nSELECT name FROM customers WHERE email = 'temp@example.com';",
+      "output": "+------+\n| name |\n+------+\n| Temp |\n+------+",
+      "notes": [
+        "Other implicit commits: `CREATE USER`, `GRANT`, `LOCK TABLES`, `START TRANSACTION` itself (it commits a transaction already in progress)."
+      ],
+      "tags": [
+        "implicit commit",
+        "ddl",
+        "rollback",
+        "gotcha"
+      ]
+    },
+    {
+      "id": "deadlocks",
+      "category": "transactions",
+      "title": "Deadlocks and lock waits",
+      "summary": "InnoDB detects deadlocks and rolls back one transaction (error 1213). Lock waits time out after 50 seconds (error 1205).",
+      "code": "SELECT @@innodb_lock_wait_timeout;\nSET SESSION innodb_lock_wait_timeout = 5;\n\n-- After a deadlock, see the last one in detail:\nSHOW ENGINE INNODB STATUS\\G",
+      "notes": [
+        "Retry the whole transaction on 1213 (`ER_LOCK_DEADLOCK`). Laravel's `DB::transaction($callback, $attempts)` can do that.",
+        "Fewer deadlocks: keep transactions short, touch tables and rows in the same order everywhere, and index the columns in your WHERE clauses.",
+        "Find blockers: `SELECT * FROM sys.innodb_lock_waits\\G`."
+      ],
+      "tags": [
+        "deadlock",
+        "lock wait timeout",
+        "1213",
+        "1205",
+        "innodb status"
+      ]
+    },
+    {
+      "id": "create-user-grant",
+      "category": "users",
+      "title": "Create a user and grant privileges",
+      "summary": "Create an account for an application with only the privileges it needs on its own database.",
+      "code": "CREATE USER 'shop_app'@'localhost' IDENTIFIED BY 'Str0ng-Passw0rd!';\n\nGRANT SELECT, INSERT, UPDATE, DELETE ON shop.* TO 'shop_app'@'localhost';\n\nSHOW GRANTS FOR 'shop_app'@'localhost';",
+      "output": "+----------------------------------------------------------------------------+\n| Grants for shop_app@localhost                                              |\n+----------------------------------------------------------------------------+\n| GRANT USAGE ON *.* TO `shop_app`@`localhost`                               |\n| GRANT SELECT, INSERT, UPDATE, DELETE ON `shop`.* TO `shop_app`@`localhost` |\n+----------------------------------------------------------------------------+",
+      "cleanup": "DROP USER IF EXISTS 'shop_app'@'localhost';",
+      "notes": [
+        "Since MySQL 8.0 `GRANT` no longer creates users: run `CREATE USER` first.",
+        "No `FLUSH PRIVILEGES` needed after `CREATE USER` or `GRANT`. It is only required after editing the `mysql.*` grant tables by hand.",
+        "Add DDL rights (`CREATE, ALTER, INDEX, DROP, REFERENCES`) only for the account that runs migrations."
+      ],
+      "tags": [
+        "create user",
+        "grant",
+        "show grants",
+        "privileges",
+        "permissions"
+      ]
+    },
+    {
+      "id": "user-hosts",
+      "category": "users",
+      "title": "Account hosts: localhost, %, IP ranges",
+      "summary": "An account is a user name plus the host it connects from. Different hosts are different accounts.",
+      "code": "CREATE USER 'report'@'localhost' IDENTIFIED BY 'Rep0rt-Local!';\nCREATE USER 'report'@'10.0.0.%'  IDENTIFIED BY 'Rep0rt-Lan!';\nCREATE USER 'report'@'%'         IDENTIFIED BY 'Rep0rt-Any!';\n\nSELECT user, host FROM mysql.user WHERE user = 'report' ORDER BY host;",
+      "output": "+--------+-----------+\n| user   | host      |\n+--------+-----------+\n| report | %         |\n| report | 10.0.0.%  |\n| report | localhost |\n+--------+-----------+",
+      "cleanup": "DROP USER IF EXISTS 'report'@'localhost', 'report'@'10.0.0.%', 'report'@'%';",
+      "notes": [
+        "`%` means any host. The most specific matching host wins when someone connects.",
+        "Connecting to `localhost` on Linux uses the Unix socket; use `127.0.0.1` to force TCP."
+      ],
+      "tags": [
+        "host",
+        "localhost",
+        "remote access",
+        "wildcard",
+        "%"
+      ]
+    },
+    {
+      "id": "revoke",
+      "category": "users",
+      "title": "REVOKE privileges",
+      "summary": "Take privileges away without dropping the account.",
+      "code": "CREATE USER 'intern'@'localhost' IDENTIFIED BY 'Intern-Pass1!';\nGRANT SELECT, INSERT, DELETE ON shop.* TO 'intern'@'localhost';\n\nREVOKE DELETE ON shop.* FROM 'intern'@'localhost';\nSHOW GRANTS FOR 'intern'@'localhost';",
+      "output": "+----------------------------------------------------------+\n| Grants for intern@localhost                              |\n+----------------------------------------------------------+\n| GRANT USAGE ON *.* TO `intern`@`localhost`               |\n| GRANT SELECT, INSERT ON `shop`.* TO `intern`@`localhost` |\n+----------------------------------------------------------+",
+      "cleanup": "DROP USER IF EXISTS 'intern'@'localhost';",
+      "notes": [
+        "`REVOKE ALL PRIVILEGES, GRANT OPTION FROM 'intern'@'localhost';` removes everything."
+      ],
+      "tags": [
+        "revoke",
+        "privileges",
+        "permissions"
+      ]
+    },
+    {
+      "id": "roles",
+      "category": "users",
+      "title": "Roles",
+      "since": "8.0",
+      "summary": "Group privileges into a role, grant the role to users, and make it active by default.",
+      "code": "CREATE ROLE 'shop_read', 'shop_write';\nGRANT SELECT ON shop.* TO 'shop_read';\nGRANT INSERT, UPDATE, DELETE ON shop.* TO 'shop_write';\n\nCREATE USER 'analyst'@'%' IDENTIFIED BY 'An4lyst-Pass!';\nGRANT 'shop_read' TO 'analyst'@'%';\nSET DEFAULT ROLE ALL TO 'analyst'@'%';\n\nSHOW GRANTS FOR 'analyst'@'%' USING 'shop_read';",
+      "output": "+-------------------------------------------+\n| Grants for analyst@%                      |\n+-------------------------------------------+\n| GRANT USAGE ON *.* TO `analyst`@`%`       |\n| GRANT SELECT ON `shop`.* TO `analyst`@`%` |\n| GRANT `shop_read`@`%` TO `analyst`@`%`    |\n+-------------------------------------------+",
+      "cleanup": "DROP USER IF EXISTS 'analyst'@'%';\nDROP ROLE IF EXISTS 'shop_read', 'shop_write';",
+      "notes": [
+        "Without `SET DEFAULT ROLE` the user has to run `SET ROLE ...` after connecting, or nothing is active.",
+        "Check active roles with `SELECT CURRENT_ROLE();`."
+      ],
+      "tags": [
+        "roles",
+        "create role",
+        "default role",
+        "rbac"
+      ]
+    },
+    {
+      "id": "alter-user",
+      "category": "users",
+      "title": "Change passwords, expire and lock accounts",
+      "summary": "Rotate a password, force a change at next login, or lock an account without dropping it.",
+      "code": "CREATE USER 'temp_dev'@'localhost' IDENTIFIED BY 'Old-Passw0rd!';\n\nALTER USER 'temp_dev'@'localhost' IDENTIFIED BY 'New-Passw0rd!';\nALTER USER 'temp_dev'@'localhost' PASSWORD EXPIRE INTERVAL 90 DAY;\nALTER USER 'temp_dev'@'localhost' ACCOUNT LOCK;\n\nSELECT user, host, account_locked, password_lifetime, plugin\nFROM mysql.user\nWHERE user = 'temp_dev';",
+      "output": "+----------+-----------+----------------+-------------------+-----------------------+\n| user     | host      | account_locked | password_lifetime | plugin                |\n+----------+-----------+----------------+-------------------+-----------------------+\n| temp_dev | localhost | Y              |                90 | caching_sha2_password |\n+----------+-----------+----------------+-------------------+-----------------------+",
+      "cleanup": "DROP USER IF EXISTS 'temp_dev'@'localhost';",
+      "notes": [
+        "Change your own password with `ALTER USER USER() IDENTIFIED BY '...';`.",
+        "`caching_sha2_password` is the default plugin since 8.0. `mysql_native_password` is deprecated, disabled by default in 8.4 and removed in 9.0, so upgrade old clients and drivers."
+      ],
+      "tags": [
+        "alter user",
+        "password",
+        "expire",
+        "account lock",
+        "caching_sha2_password"
+      ]
+    },
+    {
+      "id": "backup-user",
+      "category": "users",
+      "title": "A least-privilege backup user",
+      "summary": "The privileges mysqldump needs for a consistent InnoDB dump with routines, triggers and events.",
+      "code": "CREATE USER 'backup'@'localhost' IDENTIFIED BY 'B4ckup-Pass!';\nGRANT SELECT, SHOW VIEW, TRIGGER, LOCK TABLES, EVENT, PROCESS ON *.* TO 'backup'@'localhost';\n\nSHOW GRANTS FOR 'backup'@'localhost';",
+      "output": "+----------------------------------------------------------------------------------------------+\n| Grants for backup@localhost                                                                  |\n+----------------------------------------------------------------------------------------------+\n| GRANT SELECT, PROCESS, LOCK TABLES, SHOW VIEW, EVENT, TRIGGER ON *.* TO `backup`@`localhost` |\n+----------------------------------------------------------------------------------------------+",
+      "cleanup": "DROP USER IF EXISTS 'backup'@'localhost';",
+      "notes": [
+        "`PROCESS` is needed to dump tablespace info since 8.0.21 (or pass `--no-tablespaces`). Add `RELOAD` if you use `--flush-logs` or `--source-data`."
+      ],
+      "tags": [
+        "backup user",
+        "mysqldump",
+        "privileges",
+        "least privilege"
+      ]
+    },
+    {
+      "id": "drop-rename-user",
+      "category": "users",
+      "title": "RENAME USER and DROP USER",
+      "summary": "Rename an account (keeping its grants) or remove it.",
+      "code": "CREATE USER 'old_name'@'localhost' IDENTIFIED BY 'Rename-Me1!';\nRENAME USER 'old_name'@'localhost' TO 'new_name'@'localhost';\n\nSELECT user FROM mysql.user WHERE user IN ('old_name', 'new_name');\n\nDROP USER IF EXISTS 'new_name'@'localhost';\nSELECT COUNT(*) AS left_over FROM mysql.user WHERE user = 'new_name';",
+      "output": "+----------+\n| user     |\n+----------+\n| new_name |\n+----------+\n+-----------+\n| left_over |\n+-----------+\n|         0 |\n+-----------+",
+      "notes": [
+        "Dropping a user does not kill its open connections. Find them in `SHOW PROCESSLIST` and `KILL` them if needed."
+      ],
+      "tags": [
+        "drop user",
+        "rename user",
+        "remove account"
+      ]
+    },
+    {
+      "id": "current-user-privileges",
+      "category": "users",
+      "title": "Who am I, and what can I do?",
+      "summary": "`USER()` is who you claimed to be; `CURRENT_USER()` is the account MySQL matched.",
+      "code": "SELECT USER(), CURRENT_USER();\nSHOW GRANTS;",
+      "notes": [
+        "Access denied errors often come from matching a different account than expected, e.g. an anonymous `''@'localhost'` account."
+      ],
+      "tags": [
+        "current_user",
+        "user()",
+        "show grants",
+        "access denied"
       ]
     }
   ]
