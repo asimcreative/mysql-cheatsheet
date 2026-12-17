@@ -1,5 +1,7 @@
 # MySQL 8 Cheat Sheet
 
+[![CI](https://github.com/asimcreative/mysql-cheatsheet/actions/workflows/ci.yml/badge.svg)](https://github.com/asimcreative/mysql-cheatsheet/actions/workflows/ci.yml)
+
 The MySQL 8 queries and commands you look up every week: DDL, DML, joins, aggregation, window functions, CTEs (including recursive ones), JSON, indexes and `EXPLAIN`, transactions and isolation levels, users and privileges, `mysqldump` backup and restore, and the gotchas that bite in production. Every SQL example shows the real result from a MySQL server. Instant search, works offline, no tracking.
 
 **Live demo: https://asimcreative.github.io/mysql-cheatsheet/**
