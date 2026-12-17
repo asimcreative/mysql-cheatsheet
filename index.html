@@ -13,7 +13,9 @@
   <meta property="og:title" content="MySQL 8 Cheat Sheet: queries, joins, window functions and more">
   <meta property="og:description" content="MySQL 8 essentials with results verified on a real server: joins, window functions, recursive CTEs, JSON, indexes, transactions, users and backups.">
   <meta property="og:url" content="https://asimcreative.github.io/mysql-cheatsheet/">
-  <meta name="twitter:card" content="summary">
+  <meta property="og:image" content="https://asimcreative.github.io/mysql-cheatsheet/docs/screenshot.png">
+  <meta property="og:image:alt" content="MySQL 8 Cheat Sheet: search box, topic filters and query cards with real results">
+  <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="MySQL 8 Cheat Sheet">
   <meta name="twitter:description" content="MySQL 8 essentials with verified results. Instant search, works offline.">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
@@ -26,7 +28,63 @@
     "url": "https://asimcreative.github.io/mysql-cheatsheet/",
     "inLanguage": "en",
     "license": "https://creativecommons.org/licenses/by/4.0/",
-    "author": { "@type": "Person", "name": "Muhammad Asim Saleem", "url": "https://www.asimsaleem.dev" }
+    "isAccessibleForFree": true,
+    "image": "https://asimcreative.github.io/mysql-cheatsheet/docs/screenshot.png",
+    "about": ["MySQL 8", "SQL", "Databases"],
+    "author": {
+      "@type": "Person",
+      "name": "Muhammad Asim Saleem",
+      "url": "https://www.asimsaleem.dev",
+      "sameAs": ["https://github.com/asimcreative", "https://www.linkedin.com/in/asimcreative"]
+    }
+  }
+  </script>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    "mainEntity": [
+      {
+        "@type": "Question",
+        "name": "What is the difference between DATETIME and TIMESTAMP in MySQL?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "TIMESTAMP is stored in UTC and converted to the session time zone, and it only covers 1970-01-01 to 2038-01-19 UTC. DATETIME is stored exactly as written, so prefer it for dates far in the past or future."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Should I use utf8 or utf8mb4 in MySQL?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Use utf8mb4. In MySQL, utf8 is an alias of utf8mb3 and stores at most 3 bytes per character, so emoji and some CJK characters fail."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "How do I back up a MySQL database without locking tables?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Run mysqldump with --single-transaction, which takes a consistent snapshot without locking InnoDB tables (it does not protect MyISAM tables). Add --routines --events, because stored routines and events are not dumped by default."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Are the query results real?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Yes. A verifier loads the sample shop schema into a fresh database for every entry, runs the SQL with the mysql client on MySQL 8.4 LTS and compares the output with the result on the card. Shell commands in the backup section are not run."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Is it free, and does it work offline?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Yes. The code is MIT licensed and the content is CC BY 4.0. After the first visit a service worker keeps a copy, so the page also works offline."
+        }
+      }
+    ]
   }
   </script>
   <script>
@@ -88,6 +146,36 @@
           <a href="https://github.com/asimcreative/mysql-cheatsheet/blob/main/CHEATSHEET.md">plain Markdown</a>.</p>
       </noscript>
     </div>
+
+    <section class="wrap about" aria-labelledby="about-title">
+      <div class="about-intro">
+        <h2 id="about-title">About this cheat sheet</h2>
+        <p>MySQL 8 Cheat Sheet is a free, open-source reference for PHP and web developers that collects the queries and commands you look up every week, from joins and window functions to JSON, EXPLAIN, privileges and mysqldump. Every SQL result on a card comes from a real MySQL 8.4 LTS server running the sample shop schema. It is built by <a href="https://www.asimsaleem.dev">Muhammad Asim Saleem</a>, and the whole sheet is also available as <a href="https://github.com/asimcreative/mysql-cheatsheet/blob/main/CHEATSHEET.md">plain Markdown</a>.</p>
+      </div>
+      <h2 class="faq-title">Frequently asked questions</h2>
+      <div class="faq">
+        <div class="faq-item">
+          <h3>What is the difference between DATETIME and TIMESTAMP in MySQL?</h3>
+          <p>TIMESTAMP is stored in UTC and converted to the session time zone, and it only covers 1970-01-01 to 2038-01-19 UTC. DATETIME is stored exactly as written, so prefer it for dates far in the past or future.</p>
+        </div>
+        <div class="faq-item">
+          <h3>Should I use utf8 or utf8mb4 in MySQL?</h3>
+          <p>Use utf8mb4. In MySQL, utf8 is an alias of utf8mb3 and stores at most 3 bytes per character, so emoji and some CJK characters fail.</p>
+        </div>
+        <div class="faq-item">
+          <h3>How do I back up a MySQL database without locking tables?</h3>
+          <p>Run mysqldump with --single-transaction, which takes a consistent snapshot without locking InnoDB tables (it does not protect MyISAM tables). Add --routines --events, because stored routines and events are not dumped by default.</p>
+        </div>
+        <div class="faq-item">
+          <h3>Are the query results real?</h3>
+          <p>Yes. A verifier loads the sample shop schema into a fresh database for every entry, runs the SQL with the mysql client on MySQL 8.4 LTS and compares the output with the result on the card. Shell commands in the backup section are not run.</p>
+        </div>
+        <div class="faq-item">
+          <h3>Is it free, and does it work offline?</h3>
+          <p>Yes. The code is MIT licensed and the content is CC BY 4.0. After the first visit a service worker keeps a copy, so the page also works offline.</p>
+        </div>
+      </div>
+    </section>
   </main>
 
   <footer class="site-footer">
