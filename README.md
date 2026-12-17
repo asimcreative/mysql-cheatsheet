@@ -1,14 +1,18 @@
-# MySQL 8 Cheat Sheet
+# MySQL 8 Cheat Sheet: queries, joins, window functions and mysqldump
+
+MySQL 8 Cheat Sheet is a free, open-source reference for PHP and web developers with the MySQL 8 queries and commands you look up every week, and every SQL example shows the real result from a MySQL server. It is built by [Muhammad Asim Saleem](https://www.asimsaleem.dev).
+
+**Live demo: https://asimcreative.github.io/mysql-cheatsheet/** · Run it locally: `git clone https://github.com/asimcreative/mysql-cheatsheet.git && cd mysql-cheatsheet && npm start`
 
 [![CI](https://github.com/asimcreative/mysql-cheatsheet/actions/workflows/ci.yml/badge.svg)](https://github.com/asimcreative/mysql-cheatsheet/actions/workflows/ci.yml)
 
-The MySQL 8 queries and commands you look up every week: DDL, DML, joins, aggregation, window functions, CTEs (including recursive ones), JSON, indexes and `EXPLAIN`, transactions and isolation levels, users and privileges, `mysqldump` backup and restore, and the gotchas that bite in production. Every SQL example shows the real result from a MySQL server. Instant search, works offline, no tracking.
+![MySQL 8 Cheat Sheet: search box, topic filters and query cards with real results](docs/screenshot.png)
 
-**Live demo: https://asimcreative.github.io/mysql-cheatsheet/**
+It covers DDL, DML, joins, aggregation, window functions, CTEs (including recursive ones), JSON, indexes and `EXPLAIN`, transactions and isolation levels, users and privileges, `mysqldump` backup and restore, and the gotchas that bite in production: 142 entries in 15 topics. Instant search, works offline, no tracking.
 
 Prefer plain text? The whole sheet is also in [CHEATSHEET.md](CHEATSHEET.md).
 
-## Why this one
+## Features
 
 - **Real results.** The examples run against one small [sample shop schema](sql/sample-schema.sql) (customers, products, orders, order items, employees). `npm run verify` loads it into a fresh database for every entry, runs the SQL with the `mysql` client and compares the output with the result block on the card. Warnings are kept, so you see what MySQL really says.
 - **Shows the errors too.** Gotchas such as `ONLY_FULL_GROUP_BY`, `NOT IN` with `NULL`, `utf8` vs `utf8mb4`, unsigned subtraction and "can't specify target table for update" show the actual error number and message.
@@ -34,6 +38,28 @@ Prefer plain text? The whole sheet is also in [CHEATSHEET.md](CHEATSHEET.md).
 | Backup and restore | `mysqldump` flags for consistent dumps, schema-only and data-only, gzip, restore, copying a database, Windows notes |
 | Server admin | `SET PERSIST`, processlist, table sizes, the slow query log, top queries from `performance_schema` |
 | Common gotchas | `NULL` comparisons, implicit casts, collations, trailing spaces, integer division, `GROUP_CONCAT` truncation, `BETWEEN` on datetimes |
+
+## FAQ
+
+### What is the difference between DATETIME and TIMESTAMP in MySQL?
+
+`TIMESTAMP` is stored in UTC and converted to the session time zone, and it only covers 1970-01-01 to 2038-01-19 UTC. `DATETIME` is stored exactly as written, so prefer it for dates far in the past or future.
+
+### Should I use utf8 or utf8mb4 in MySQL?
+
+Use `utf8mb4`. In MySQL, `utf8` is an alias of `utf8mb3` and stores at most 3 bytes per character, so emoji and some CJK characters fail.
+
+### How do I back up a MySQL database without locking tables?
+
+Run `mysqldump` with `--single-transaction`, which takes a consistent snapshot without locking InnoDB tables (it does not protect MyISAM tables). Add `--routines --events`, because stored routines and events are not dumped by default.
+
+### Are the query results real?
+
+Yes. `npm run verify` loads the [sample shop schema](sql/sample-schema.sql) into a fresh database for every entry, runs the SQL with the `mysql` client and compares the output with the result on the card. The published results come from MySQL 8.4 LTS; shell commands in the backup section are not run.
+
+### Is it free, and does it work offline?
+
+Yes. The code is MIT licensed and the content is CC BY 4.0. After the first visit a service worker keeps a copy of the page and data, so it also works offline. Nothing loads from a CDN and there is no tracking.
 
 ## Run locally
 
@@ -92,6 +118,7 @@ CHEATSHEET.md         Markdown version, built from the JSON
 scripts/              local server, Markdown builder, SQL verifier
 tests/                node:test suites
 sw.js                 offline cache for repeat visits
+docs/screenshot.png   preview image for the README and social cards
 ```
 
 ## Contributing
