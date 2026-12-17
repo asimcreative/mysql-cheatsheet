@@ -1,0 +1,79 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Node ${{ matrix.node }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+
+      - name: Install dependencies
+        run: npm ci || npm install
+
+      - name: Run tests
+        run: npm test
+
+  verify:
+    name: Run every SQL example on MySQL 8.4
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      # A step instead of a service container: the official image's /etc/my.cnf
+      # turns on skip-name-resolve, which adds warning 1285 to every GRANT
+      # example (even with --skip-name-resolve=OFF on the command line), so the
+      # server is started with the image's own config minus that line.
+      - name: Start MySQL 8.4
+        run: |
+          docker run --rm --entrypoint cat mysql:8.4 /etc/my.cnf \
+            | sed '/^skip-name-resolve/d' > "$RUNNER_TEMP/my.cnf"
+          cat "$RUNNER_TEMP/my.cnf"
+          docker run --detach --name mysql --publish 3306:3306 \
+            --env MYSQL_ALLOW_EMPTY_PASSWORD=yes \
+            --volume "$RUNNER_TEMP/my.cnf:/etc/my.cnf:ro" \
+            mysql:8.4
+          for i in $(seq 1 60); do
+            if mysql --host=127.0.0.1 --user=root --execute='SELECT VERSION()' >/dev/null 2>&1; then
+              mysql --host=127.0.0.1 --user=root --execute='SELECT VERSION(), @@skip_name_resolve'
+              mysql --version
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs mysql
+          exit 1
+
+      - name: Run the SQL examples against the server
+        run: npm run verify
+        env:
+          MYSQL_HOST: 127.0.0.1
+          MYSQL_PORT: 3306
+          MYSQL_USER: root
