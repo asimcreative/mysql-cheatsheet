@@ -39,18 +39,6 @@ jobs:
     name: Run every SQL example on MySQL 8.4
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    services:
-      mysql:
-        image: mysql:8.4
-        env:
-          MYSQL_ALLOW_EMPTY_PASSWORD: 'yes'
-        ports:
-          - 3306:3306
-        options: >-
-          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot"
-          --health-interval=5s
-          --health-timeout=5s
-          --health-retries=30
     steps:
       - uses: actions/checkout@v7
 
@@ -59,8 +47,24 @@ jobs:
         with:
           node-version: 22
 
-      - name: Show the MySQL client version
-        run: mysql --version
+      # A step instead of a service container: the official image turns on
+      # skip-name-resolve, which adds warning 1285 to every GRANT example, and
+      # service containers cannot pass server options.
+      - name: Start MySQL 8.4
+        run: |
+          docker run --detach --name mysql --publish 3306:3306 \
+            --env MYSQL_ALLOW_EMPTY_PASSWORD=yes \
+            mysql:8.4 --skip-name-resolve=OFF
+          for i in $(seq 1 60); do
+            if mysql --host=127.0.0.1 --user=root --execute='SELECT VERSION()' >/dev/null 2>&1; then
+              mysql --host=127.0.0.1 --user=root --execute='SELECT VERSION(), @@skip_name_resolve'
+              mysql --version
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs mysql
+          exit 1
 
       - name: Run the SQL examples against the server
         run: npm run verify
