@@ -17,10 +17,12 @@ export function normalize(value) {
 
 // Split a query into terms. Text inside double quotes stays one term,
 // everything else splits on whitespace. Punctuation is kept on purpose:
-// "?->", "::class" and "#[" are meaningful searches in code.
+// "?->", "::class" and "#[" are meaningful searches in code. A quote that is
+// not closed yet (the search runs while you type) starts a phrase that runs
+// to the end, and a lone quote is ignored, instead of searching for '"'.
 export function tokenize(query) {
   const terms = [];
-  const pattern = /"([^"]+)"|(\S+)/g;
+  const pattern = /"([^"]*)"?|(\S+)/g;
   let match;
   const text = normalize(query);
   while ((match = pattern.exec(text)) !== null) {
