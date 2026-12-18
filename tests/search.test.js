@@ -45,6 +45,14 @@ test('tokenize keeps punctuation and quoted phrases', () => {
   assert.deepEqual(tokenize(''), []);
 });
 
+test('tokenize handles a quote that is not closed yet', () => {
+  assert.deepEqual(tokenize('"match expr'), ['match expr']);
+  assert.deepEqual(tokenize('strict "match'), ['strict', 'match']);
+  assert.deepEqual(tokenize('"'), []);
+  assert.deepEqual(tokenize('"" match'), ['match']);
+  assert.deepEqual(ids(search(index, '"match')), ids(search(index, 'match')));
+});
+
 test('empty query returns every entry in data order', () => {
   assert.deepEqual(ids(search(index, '')), ['match', 'nullsafe', 'array-find', 'str-contains']);
 });
