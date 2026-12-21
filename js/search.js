@@ -144,17 +144,32 @@ export function groupByCategory(results, categories, { byRelevance = false, cate
 }
 
 // Escape raw text and wrap every occurrence of the terms in <mark>.
-// Matching happens on the raw text, so terms like "->" or "<=>" work.
+// Matching happens on the raw text, so terms like "->" or "<=>" work. The
+// text is folded one character at a time the same way as normalize(), with
+// a map back to the raw positions, so "resume" also marks "Résumé".
 function markTerms(raw, terms) {
-  const lower = raw.toLowerCase();
-  if (terms.length === 0 || lower.length !== raw.length) return escapeHtml(raw);
+  if (terms.length === 0) return escapeHtml(raw);
+
+  let folded = '';
+  const starts = [];
+  const ends = [];
+  let at = 0;
+  for (const ch of raw) {
+    const f = normalize(ch);
+    for (let k = 0; k < f.length; k++) {
+      starts.push(at);
+      ends.push(at + ch.length);
+    }
+    folded += f;
+    at += ch.length;
+  }
 
   const ranges = [];
   for (const term of terms) {
-    let at = lower.indexOf(term);
-    while (at !== -1) {
-      ranges.push([at, at + term.length]);
-      at = lower.indexOf(term, at + term.length);
+    let i = folded.indexOf(term);
+    while (i !== -1) {
+      ranges.push([starts[i], ends[i + term.length - 1]]);
+      i = folded.indexOf(term, i + term.length);
     }
   }
   if (ranges.length === 0) return escapeHtml(raw);

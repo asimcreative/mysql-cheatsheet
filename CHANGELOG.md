@@ -7,6 +7,7 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Fixed
 
 - Search: a phrase whose closing quote is not typed yet (`"group by`) now searches for the phrase instead of for the text with a quote in front, which found nothing. A lone `"` is ignored.
+- Search highlighting: matches in accented text are now marked. Search already ignored accents (`cafe` finds the entry with `'café'`), but the yellow highlight compared the raw text and skipped those matches.
 
 ## 1.0.1 - 2026-12-16
 
