@@ -52,6 +52,26 @@ test('the service worker caches every file the page needs', () => {
   }
 });
 
+test('the service worker only deletes its own old caches on activate', async () => {
+  const listeners = {};
+  const deleted = [];
+  const self = {
+    addEventListener: (type, fn) => { listeners[type] = fn; },
+    skipWaiting() {},
+    clients: { claim() {} },
+    location: { origin: 'https://example.test' },
+  };
+  const caches = {
+    keys: async () => ['mysql-cheatsheet-v0', 'mysql-cheatsheet-v1', 'php-8-cheatsheet-v1', 'other-site'],
+    delete: async (key) => { deleted.push(key); return true; },
+  };
+  new Function('self', 'caches', readText('sw.js'))(self, caches);
+  let pending;
+  listeners.activate({ waitUntil: (p) => { pending = p; } });
+  await pending;
+  assert.deepEqual(deleted, ['mysql-cheatsheet-v0']);
+});
+
 test('verify script helpers', () => {
   assert.equal(
     cleanOutput('ERROR 1064 (42000) at line 2: You have an error  \r\n+---+\n\n'),
