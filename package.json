@@ -1,6 +1,6 @@
 {
   "name": "mysql-cheatsheet",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "description": "Searchable MySQL 8 cheat sheet: DDL, DML, joins, window functions, CTEs, JSON, indexes and EXPLAIN, transactions, users, backups and gotchas, with verified results.",
   "type": "module",
   "private": true,
