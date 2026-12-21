@@ -12,10 +12,10 @@ Every SQL example runs against MySQL 8.4 LTS with the [sample shop schema](https
 
 - [Databases and tables](#databases-and-tables) (11)
 - [Data types](#data-types) (7)
-- [Insert, update, delete](#insert-update-delete) (9)
+- [Insert, update, delete](#insert-update-delete) (10)
 - [Select and filter](#select-and-filter) (11)
 - [Joins and subqueries](#joins-and-subqueries) (12)
-- [Aggregation](#aggregation) (6)
+- [Aggregation](#aggregation) (7)
 - [Window functions](#window-functions) (7)
 - [CTEs](#ctes) (6)
 - [JSON](#json) (8)
@@ -844,6 +844,63 @@ Result:
 |          9 |
 +------------+
 ```
+
+<a id="delete-duplicates"></a>
+
+### Delete duplicate rows, keep one
+
+<sub>MySQL 8.0+ · [permalink](https://asimcreative.github.io/mysql-cheatsheet/#delete-duplicates)</sub>
+
+Number the copies with `ROW_NUMBER()`, delete all but the first, then add a unique key so the duplicates cannot come back.
+
+<details><summary>Setup used for this result</summary>
+
+```sql
+CREATE TABLE subscribers (
+  id INT PRIMARY KEY AUTO_INCREMENT,
+  email VARCHAR(100) NOT NULL,
+  city VARCHAR(50) NOT NULL
+);
+INSERT INTO subscribers (email, city)
+VALUES ('ali@example.com', 'Lahore'),
+       ('sana@example.com', 'Karachi'),
+       ('ali@example.com', 'Lahore'),
+       ('omar@example.com', 'Multan'),
+       ('ALI@example.com', 'Karachi');
+```
+
+</details>
+
+```sql
+-- subscribers(id, email, city); keeps the lowest id of each email
+DELETE s
+FROM subscribers AS s
+JOIN (
+  SELECT id, ROW_NUMBER() OVER (PARTITION BY email ORDER BY id) AS copy_no
+  FROM subscribers
+) AS numbered ON numbered.id = s.id
+WHERE numbered.copy_no > 1;
+
+ALTER TABLE subscribers ADD UNIQUE KEY uq_subscribers_email (email);
+
+SELECT id, email, city FROM subscribers ORDER BY id;
+```
+
+Result:
+
+```text
++----+------------------+---------+
+| id | email            | city    |
++----+------------------+---------+
+|  1 | ali@example.com  | Lahore  |
+|  2 | sana@example.com | Karachi |
+|  4 | omar@example.com | Multan  |
++----+------------------+---------+
+```
+
+- Run the derived table as a plain `SELECT` first to see which rows would go, and take a backup: `DELETE` on a big table is hard to undo.
+- `ORDER BY id DESC` keeps the newest copy instead of the oldest.
+- MySQL 5.7 has no window functions; use a self-join there: `DELETE a FROM subscribers a JOIN subscribers b ON a.email = b.email AND a.id > b.id;`.
 
 <a id="update-order-limit"></a>
 
@@ -1740,6 +1797,54 @@ Result:
 ```
 
 - Since MySQL 8.0, `GROUP BY` no longer sorts implicitly. Add `ORDER BY` when order matters.
+
+<a id="find-duplicates"></a>
+
+### Find duplicate rows
+
+<sub>[permalink](https://asimcreative.github.io/mysql-cheatsheet/#find-duplicates)</sub>
+
+Group by the columns that should be unique and keep the groups with more than one row.
+
+<details><summary>Setup used for this result</summary>
+
+```sql
+CREATE TABLE subscribers (
+  id INT PRIMARY KEY AUTO_INCREMENT,
+  email VARCHAR(100) NOT NULL,
+  city VARCHAR(50) NOT NULL
+);
+INSERT INTO subscribers (email, city)
+VALUES ('ali@example.com', 'Lahore'),
+       ('sana@example.com', 'Karachi'),
+       ('ali@example.com', 'Lahore'),
+       ('omar@example.com', 'Multan'),
+       ('ALI@example.com', 'Karachi');
+```
+
+</details>
+
+```sql
+-- subscribers(id, email, city)
+SELECT email, COUNT(*) AS copies, GROUP_CONCAT(id ORDER BY id) AS ids
+FROM subscribers
+GROUP BY email
+HAVING COUNT(*) > 1;
+```
+
+Result:
+
+```text
++-----------------+--------+-------+
+| email           | copies | ids   |
++-----------------+--------+-------+
+| ali@example.com |      3 | 1,3,5 |
++-----------------+--------+-------+
+```
+
+- The comparison follows the column's collation. With the default `utf8mb4_0900_ai_ci`, `ali@example.com` and `ALI@example.com` count as the same value.
+- For duplicates over several columns, list all of them in `GROUP BY`, for example `GROUP BY email, city`.
+- To see the full rows, join the table back to this query on `email`.
 
 <a id="conditional-aggregation"></a>
 

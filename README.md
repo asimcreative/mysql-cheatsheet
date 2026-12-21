@@ -8,7 +8,7 @@ MySQL 8 Cheat Sheet is a free, open-source reference for PHP and web developers 
 
 ![MySQL 8 Cheat Sheet: search box, topic filters and query cards with real results](docs/screenshot.png)
 
-It covers DDL, DML, joins, aggregation, window functions, CTEs (including recursive ones), JSON, indexes and `EXPLAIN`, transactions and isolation levels, users and privileges, `mysqldump` backup and restore, and the gotchas that bite in production: 142 entries in 15 topics. Instant search, works offline, no tracking.
+It covers DDL, DML, joins, aggregation, window functions, CTEs (including recursive ones), JSON, indexes and `EXPLAIN`, transactions and isolation levels, users and privileges, `mysqldump` backup and restore, and the gotchas that bite in production: 144 entries in 15 topics. Instant search, works offline, no tracking.
 
 Prefer plain text? The whole sheet is also in [CHEATSHEET.md](CHEATSHEET.md).
 
