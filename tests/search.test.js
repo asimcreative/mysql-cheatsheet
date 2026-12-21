@@ -107,6 +107,13 @@ test('countByCategory and groupByCategory', () => {
   assert.deepEqual(relevance.map((g) => g.category.id), ['b']);
 });
 
+test('formatInline marks accented text that the search matched', () => {
+  assert.equal(formatInline('Résumé friendly', ['resume']), '<mark>Résumé</mark> friendly');
+  assert.equal(formatInline('SELECT `élan`', ['elan']), 'SELECT <code><mark>élan</mark></code>');
+  assert.equal(formatInline('Straße', ['strasse']), 'Straße');
+  assert.equal(formatInline('İstanbul i', ['i']), '<mark>İ</mark>stanbul <mark>i</mark>');
+});
+
 test('formatInline escapes, renders code spans and marks terms', () => {
   assert.equal(formatInline('Use `<?php` & more'), 'Use <code>&lt;?php</code> &amp; more');
   assert.equal(formatInline('match expression', ['match']), '<mark>match</mark> expression');
