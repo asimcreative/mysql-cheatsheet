@@ -68,7 +68,7 @@ Requires Node.js 22+. A MySQL 8 server is only needed for `npm run verify`.
 ```bash
 git clone https://github.com/asimcreative/mysql-cheatsheet.git
 cd mysql-cheatsheet
-npm start          # http://localhost:8080
+npm start          # http://127.0.0.1:8080 (HOST=0.0.0.0 opens it to your network)
 ```
 
 Browsers block ES modules and `fetch()` on `file://` URLs, so open the page through `npm start` (or any static server, e.g. `php -S localhost:8080`) rather than double-clicking `index.html`.

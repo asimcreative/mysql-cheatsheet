@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 - Offline cache: the service worker deleted every cache on the shared `asimcreative.github.io` origin when it activated, including caches of other projects. It now removes only old `mysql-cheatsheet-` caches.
 
+### Security
+
+- `npm start` listened on all network interfaces and served every file in the folder, so anyone on the same network could read the repository, `.git` included. It now listens on `127.0.0.1` (`HOST=0.0.0.0` opts in to network access) and never serves paths with a dot segment. New tests cover both.
+
 ## 1.1.0 - 2026-12-21
 
 ### Fixed
